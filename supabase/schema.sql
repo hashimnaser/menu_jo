@@ -20,6 +20,8 @@ create table if not exists public.restaurants (
   cuisine text,
   cuisine_en text,
   price_level smallint check (price_level between 1 and 3),
+  price_range_min numeric(10, 2),
+  price_range_max numeric(10, 2),
   working_hours jsonb not null default '{}'::jsonb,
   is_open_now boolean not null default true,
   created_at timestamptz not null default now()
@@ -45,6 +47,21 @@ alter table public.restaurants
   add column if not exists cuisine_en text;
 alter table public.restaurants
   add column if not exists price_level smallint check (price_level between 1 and 3);
+alter table public.restaurants
+  add column if not exists price_range_min numeric(10, 2),
+  add column if not exists price_range_max numeric(10, 2);
+alter table public.restaurants
+  drop constraint if exists restaurants_price_range_check;
+alter table public.restaurants
+  add constraint restaurants_price_range_check check (
+    (price_range_min is null and price_range_max is null)
+    or (
+      price_range_min is not null
+      and price_range_max is not null
+      and price_range_min > 0
+      and price_range_max >= price_range_min
+    )
+  );
 alter table public.restaurants
   add column if not exists working_hours jsonb not null default '{}'::jsonb;
 alter table public.restaurants

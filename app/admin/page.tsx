@@ -47,26 +47,30 @@ export default function AdminHomePage() {
             <p className="text-sm font-bold text-amber-300">مساحة العمل</p>
             <h2 className="mt-1 text-xl font-bold">ماذا تريد أن تفعل؟</h2>
           </div>
-          <div className="grid gap-4 md:grid-cols-2">
+          <div className="grid gap-4">
             {cards.map((card) => (
               <a
                 key={card.href}
                 href={card.href}
-                className="group relative overflow-hidden rounded-3xl border border-white/10 bg-gradient-to-br from-slate-800 to-slate-900 p-6 shadow-lg shadow-black/10 transition duration-200 hover:-translate-y-1 hover:border-white/20 hover:shadow-xl sm:p-8"
+                className="group relative overflow-hidden rounded-3xl border border-white/10 bg-gradient-to-br from-slate-800 to-slate-900 p-5 shadow-lg shadow-black/10 transition duration-200 hover:border-white/20 hover:shadow-xl sm:p-7"
               >
                 <span aria-hidden="true" className={`absolute inset-0 bg-gradient-to-br ${card.accent}`} />
-                <div className="relative flex items-start justify-between gap-4">
-                  <span className="grid h-12 w-12 place-items-center rounded-2xl border border-white/10 bg-slate-950/40 text-2xl font-bold text-amber-200">
-                    {card.icon}
+                <div className="relative flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="flex min-w-0 items-center gap-4">
+                    <span className="grid h-12 w-12 shrink-0 place-items-center rounded-2xl border border-white/10 bg-slate-950/40 text-2xl font-bold text-amber-200">
+                      {card.icon}
+                    </span>
+                    <div className="min-w-0">
+                      <span className="text-xs font-bold tracking-widest text-slate-500">قسم {card.number}</span>
+                      <h3 className="mt-1 text-xl font-bold">{card.title}</h3>
+                      <p className="mt-1 text-sm leading-6 text-slate-300">{card.description}</p>
+                    </div>
+                  </div>
+                  <span className="inline-flex shrink-0 items-center justify-center gap-2 self-start rounded-xl border border-white/10 bg-slate-950/30 px-4 py-3 text-sm font-bold text-amber-200 transition group-hover:border-amber-300/30 group-hover:bg-amber-300/10 sm:self-center">
+                    {card.action}
+                    <span aria-hidden="true" className="transition-transform group-hover:-translate-x-1">←</span>
                   </span>
-                  <span className="text-xs font-bold tracking-widest text-slate-500">{card.number}</span>
                 </div>
-                <h3 className="relative mt-7 text-xl font-bold">{card.title}</h3>
-                <p className="relative mt-2 min-h-14 text-sm leading-7 text-slate-300">{card.description}</p>
-                <span className="relative mt-6 inline-flex items-center gap-2 text-sm font-bold text-amber-200">
-                  {card.action}
-                  <span aria-hidden="true" className="transition-transform group-hover:-translate-x-1">←</span>
-                </span>
               </a>
             ))}
           </div>

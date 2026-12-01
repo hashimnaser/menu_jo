@@ -12,8 +12,9 @@ export default async function Home() {
     supabase
       .from("restaurants")
       .select(
-        "id,name,name_ar,name_en,slug,description,description_en,logo,logo_url,cover_image,cover_url,rating,location,location_en,phone,whatsapp,cuisine,cuisine_en,created_at,categories(id,name,name_en,sort_order,restaurant_id,created_at,items(id,name_ar,name_en,description_ar,description_en,price,image_url,meal_type,is_available,category_id,created_at)),branches(id,branch_name_ar,branch_name_en,address_ar,address_en,latitude,longitude,google_maps_url,phone,whatsapp,working_hours,is_open,area_id,areas(id,name_ar,name_en,slug,city_id,cities(id,name_ar,name_en,slug)))",
+        "id,name,name_ar,name_en,slug,description,description_en,logo,logo_url,cover_image,cover_url,rating,location,location_en,phone,whatsapp,cuisine,cuisine_en,price_range_min,price_range_max,created_at,categories(id,name,name_en,sort_order,restaurant_id,created_at,items(id,name_ar,name_en,description_ar,description_en,price,image_url,meal_type,is_available,category_id,created_at)),branches(id,branch_name_ar,branch_name_en,address_ar,address_en,latitude,longitude,google_maps_url,phone,whatsapp,working_hours,is_open,area_id,areas(id,name_ar,name_en,slug,city_id,cities(id,name_ar,name_en,slug)))",
       )
+      .order("sort_order", { referencedTable: "categories", ascending: true })
       .order("name"),
     supabase.from("restaurants").select("slug,latitude,longitude,google_maps_url"),
     supabase.from("reviews").select("restaurant_id,rating"),
@@ -92,6 +93,8 @@ export default async function Home() {
       })),
       averageRating: review ? review.total / review.count : 0,
       reviewCount: review?.count ?? 0,
+      priceRangeMin: restaurant.price_range_min,
+      priceRangeMax: restaurant.price_range_max,
       cuisine: restaurant.cuisine
         ? [localizedValue(locale, restaurant.cuisine, restaurant.cuisine_en)]
         : restaurant.categories.map((category) => localizedValue(locale, category.name, category.name_en)),

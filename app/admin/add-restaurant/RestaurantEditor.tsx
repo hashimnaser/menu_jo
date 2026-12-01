@@ -1,6 +1,7 @@
 "use client";
 
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, useEffect, useRef, useState } from "react";
+import Brand from "@/components/Brand";
 
 const weekdays = [
   ["sunday", "الأحد"],
@@ -13,15 +14,16 @@ const weekdays = [
 ] as const;
 
 const mealTypes = [
-  "شاورما دجاج عربي",
-  "ساندويتش شاورما",
+  "شاورما",
   "بروستد",
   "منسف",
-  "برغر لحم",
-  "برغر دجاج",
-  "مناقيش",
-  "مشاوي",
-  "وجبات عائلية",
+  "برغر",
+  "سناك",
+  "زنجر",
+  "مقبلات",
+  "فاهيتا",
+  "دجاج مشوي",
+  "أرز ودجاج",
   "مشروبات",
   "أخرى",
 ] as const;
@@ -43,6 +45,7 @@ type MenuItem = {
   mealType: string;
 };
 type MenuCategory = { name: string; nameEn: string; items: MenuItem[] };
+type PendingExit = { kind: "close" } | { kind: "link"; href: string } | { kind: "history" };
 type WorkingHours = Record<string, { open: string; close: string }>;
 type LocationOption = { id: string; name_ar: string; name_en: string | null; slug: string };
 type AreaOption = LocationOption & { city_id: string };
@@ -141,7 +144,7 @@ export default function RestaurantEditor({
   const [form, setForm] = useState({
     name: "", nameEn: "", slug: "", cuisine: "", cuisineEn: "", location: "", locationEn: "",
     latitude: "", longitude: "", googleMapsUrl: "",
-    description: "", priceLevel: "1", coverImage: "", logo: "", whatsapp: "",
+    description: "", priceRangeMin: "", priceRangeMax: "", coverImage: "", logo: "", whatsapp: "",
     instagramUrl: "", facebookUrl: "", tiktokUrl: "",
   });
   const [serviceTypes, setServiceTypes] = useState<string[]>(["dine_in", "takeaway", "delivery"]);
@@ -149,11 +152,20 @@ export default function RestaurantEditor({
   const [hours, setHours] = useState<WorkingHours>({});
   const [isOpenNow, setIsOpenNow] = useState(true);
   const [categories, setCategories] = useState<MenuCategory[]>([blankCategory()]);
+  const [openCategories, setOpenCategories] = useState<Set<number>>(() => new Set());
+  const [openItems, setOpenItems] = useState<Set<string>>(() => new Set());
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const [loadingRestaurant, setLoadingRestaurant] = useState(Boolean(restaurantId));
   const [uploadingImages, setUploadingImages] = useState(0);
+  const [isDirty, setIsDirty] = useState(false);
+  const [showUnsavedDialog, setShowUnsavedDialog] = useState(false);
+  const [pendingExit, setPendingExit] = useState<PendingExit | null>(null);
+  const dirtyRef = useRef(false);
+  const allowLeavingRef = useRef(false);
+  const historyGuardActiveRef = useRef(false);
+  const formRef = useRef<HTMLFormElement>(null);
 
   useEffect(() => {
     void fetch("/api/admin/restaurants?options=1")
@@ -194,7 +206,8 @@ export default function RestaurantEditor({
             longitude: number | null;
             google_maps_url: string | null;
             description: string | null;
-            price_level: number | null;
+            price_range_min: number | null;
+            price_range_max: number | null;
             service_types: string[] | null;
             instagram_url: string | null;
             facebook_url: string | null;
@@ -255,7 +268,8 @@ export default function RestaurantEditor({
           longitude: restaurant.longitude == null ? "" : String(restaurant.longitude),
           googleMapsUrl: restaurant.google_maps_url ?? "",
           description: restaurant.description ?? "",
-          priceLevel: String(restaurant.price_level ?? 1),
+          priceRangeMin: restaurant.price_range_min == null ? "" : String(restaurant.price_range_min),
+          priceRangeMax: restaurant.price_range_max == null ? "" : String(restaurant.price_range_max),
           coverImage: restaurant.cover_image ?? "",
           logo: restaurant.logo ?? "",
           whatsapp: restaurant.whatsapp ?? "",
@@ -324,6 +338,90 @@ export default function RestaurantEditor({
     return () => controller.abort();
   }, [restaurantId]);
 
+  useEffect(() => {
+    if (!isDirty) return;
+    const editorUrl = window.location.href;
+    window.history.pushState({ ...window.history.state, menujoEditorGuard: true }, "", editorUrl);
+    historyGuardActiveRef.current = true;
+
+    const handlePopState = () => {
+      if (allowLeavingRef.current || !dirtyRef.current) return;
+      window.history.pushState({ ...window.history.state, menujoEditorGuard: true }, "", editorUrl);
+      historyGuardActiveRef.current = true;
+      setPendingExit({ kind: "history" });
+      setShowUnsavedDialog(true);
+    };
+    const handleBeforeUnload = (event: BeforeUnloadEvent) => {
+      if (allowLeavingRef.current || !dirtyRef.current) return;
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    const handleDocumentClick = (event: MouseEvent) => {
+      if (
+        event.defaultPrevented ||
+        event.button !== 0 ||
+        event.metaKey ||
+        event.ctrlKey ||
+        event.shiftKey ||
+        event.altKey
+      ) {
+        return;
+      }
+      if (!(event.target instanceof Element)) return;
+      const link = event.target.closest<HTMLAnchorElement>("a[href]");
+      if (!link || link.target === "_blank" || link.hasAttribute("download") || link.origin !== window.location.origin) return;
+      if (link.href === window.location.href) return;
+
+      event.preventDefault();
+      event.stopPropagation();
+      setPendingExit({ kind: "link", href: link.href });
+      setShowUnsavedDialog(true);
+    };
+
+    window.addEventListener("popstate", handlePopState);
+    window.addEventListener("beforeunload", handleBeforeUnload);
+    document.addEventListener("click", handleDocumentClick, true);
+
+    return () => {
+      window.removeEventListener("popstate", handlePopState);
+      window.removeEventListener("beforeunload", handleBeforeUnload);
+      document.removeEventListener("click", handleDocumentClick, true);
+      if (
+        historyGuardActiveRef.current &&
+        window.location.href === editorUrl &&
+        !allowLeavingRef.current
+      ) {
+        historyGuardActiveRef.current = false;
+        window.history.back();
+      }
+    };
+  }, [isDirty]);
+
+  useEffect(() => {
+    if (!onCancel) return;
+    const handleEscape = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      requestClose();
+    };
+    window.addEventListener("keydown", handleEscape);
+    return () => window.removeEventListener("keydown", handleEscape);
+  }, [onCancel]);
+
+  function markDirty() {
+    dirtyRef.current = true;
+    setIsDirty(true);
+  }
+
+  function requestClose() {
+    if (!dirtyRef.current) {
+      onCancel?.();
+      return;
+    }
+    setPendingExit({ kind: "close" });
+    setShowUnsavedDialog(true);
+  }
+
   function update(key: keyof typeof form, value: string) {
     setForm((current) => ({ ...current, [key]: value }));
   }
@@ -343,8 +441,39 @@ export default function RestaurantEditor({
     setBranches((current) => current.map((branch, i) => i === index ? { ...branch, [key]: value } : branch));
   }
 
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  function addCategory() {
+    const newIndex = categories.length;
+    setCategories((current) => [...current, blankCategory()]);
+    setOpenCategories((current) => new Set(current).add(newIndex));
+    setOpenItems((current) => new Set(current).add(`${newIndex}:0`));
+  }
+
+  function removeCategory(index: number) {
+    setCategories((current) => current.filter((_, i) => i !== index));
+    setOpenCategories(new Set());
+    setOpenItems(new Set());
+  }
+
+  function addItem(categoryIndex: number) {
+    const newIndex = categories[categoryIndex].items.length;
+    setCategories((current) => current.map((category, i) =>
+      i === categoryIndex ? { ...category, items: [...category.items, blankItem()] } : category,
+    ));
+    setOpenItems((current) => new Set(current).add(`${categoryIndex}:${newIndex}`));
+  }
+
+  function removeItem(categoryIndex: number, itemIndex: number) {
+    setCategories((current) => current.map((category, i) =>
+      i === categoryIndex
+        ? { ...category, items: category.items.filter((_, j) => j !== itemIndex) }
+        : category,
+    ));
+    setOpenItems((current) => new Set(
+      [...current].filter((key) => Number(key.split(":")[0]) !== categoryIndex),
+    ));
+  }
+
+  async function persist(): Promise<boolean> {
     setLoading(true);
     setError("");
     setMessage("");
@@ -362,7 +491,7 @@ export default function RestaurantEditor({
     if (invalidBranch) {
       setError("أكمل بيانات كل فرع واختر المدينة والمنطقة وأدخل خط العرض والطول معاً.");
       setLoading(false);
-      return;
+      return false;
     }
     if (
       (latitude === null) !== (longitude === null) ||
@@ -371,12 +500,26 @@ export default function RestaurantEditor({
     ) {
       setError("أدخل خط العرض والطول معاً، وتأكد أن خط العرض بين -90 و90 وخط الطول بين -180 و180.");
       setLoading(false);
-      return;
+      return false;
+    }
+
+    const priceRangeMin = form.priceRangeMin.trim() ? Number(form.priceRangeMin) : null;
+    const priceRangeMax = form.priceRangeMax.trim() ? Number(form.priceRangeMax) : null;
+    if (
+      (priceRangeMin === null) !== (priceRangeMax === null) ||
+      (priceRangeMin !== null && (!Number.isFinite(priceRangeMin) || priceRangeMin <= 0)) ||
+      (priceRangeMax !== null && (!Number.isFinite(priceRangeMax) || priceRangeMax <= 0)) ||
+      (priceRangeMin !== null && priceRangeMax !== null && priceRangeMin > priceRangeMax)
+    ) {
+      setError("اترك حدّي السعر فارغين للحساب التلقائي، أو أدخلهما معاً بحيث لا يتجاوز الحد الأدنى الحد الأعلى.");
+      setLoading(false);
+      return false;
     }
 
     const payload = {
       ...form,
-      priceLevel: Number(form.priceLevel),
+      priceRangeMin,
+      priceRangeMax,
       serviceTypes,
       latitude,
       longitude,
@@ -413,35 +556,115 @@ export default function RestaurantEditor({
         } else {
           setError(result.error ?? "تعذر نشر المطعم.");
         }
-        return;
+        return false;
       }
-      if (restaurantId) {
-        onSaved?.();
-      } else {
+      if (!restaurantId) {
         setMessage(`تم نشر المطعم بنجاح: /${result.slug}`);
       }
+      return true;
     } catch (requestError) {
       setError(requestError instanceof Error
         ? `تعذر إكمال الطلب: ${requestError.message}`
         : "تعذر إكمال الطلب بسبب خطأ غير معروف.");
+      return false;
     } finally {
       setLoading(false);
     }
   }
 
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const saved = await persist();
+    if (!saved) return;
+    dirtyRef.current = false;
+    setIsDirty(false);
+    onSaved?.();
+  }
+
+  async function saveAndLeave() {
+    if (!formRef.current?.reportValidity()) return;
+    const saved = await persist();
+    if (!saved) return;
+
+    const exit = pendingExit;
+    dirtyRef.current = false;
+    setIsDirty(false);
+    setShowUnsavedDialog(false);
+    allowLeavingRef.current = exit?.kind === "link" || exit?.kind === "history";
+
+    if (exit?.kind === "link") {
+      window.location.replace(exit.href);
+    } else if (exit?.kind === "history") {
+      window.history.go(-2);
+    } else {
+      onSaved?.();
+    }
+    setPendingExit(null);
+  }
+
+  function leaveWithoutSaving() {
+    const exit = pendingExit;
+    dirtyRef.current = false;
+    setIsDirty(false);
+    setShowUnsavedDialog(false);
+    setPendingExit(null);
+
+    if (exit?.kind === "link") {
+      allowLeavingRef.current = true;
+      window.location.replace(exit.href);
+    } else if (exit?.kind === "history") {
+      allowLeavingRef.current = true;
+      window.history.go(-2);
+    } else {
+      onCancel?.();
+    }
+  }
+
+  function continueEditing() {
+    setShowUnsavedDialog(false);
+    setPendingExit(null);
+  }
+
   return (
     <main className="mx-auto max-w-5xl px-4 pb-16 pt-9 sm:px-6 sm:pt-12" dir="rtl">
+      {onCancel && (
+        <div className="-mx-4 -mt-9 mb-8 sm:-mx-6 sm:-mt-12">
+          <Brand onBack={requestClose} />
+        </div>
+      )}
       <header className="mb-8 rounded-3xl border border-white/10 bg-gradient-to-l from-slate-800/90 to-slate-900/70 p-6 sm:p-8">
         <p className="text-sm font-bold text-amber-300">مساحة العمل <span className="mx-1 text-slate-600">/</span> {restaurantId ? "تعديل مطعم" : "إضافة مطعم"}</p>
-        <h1 className="mt-3 text-3xl font-bold">{restaurantId ? "تعديل بيانات المطعم" : "إضافة مطعم جديد"}</h1>
+        <h1 id="restaurant-editor-title" className="mt-3 text-3xl font-bold">{restaurantId ? "تعديل بيانات المطعم" : "إضافة مطعم جديد"}</h1>
         <p className="mt-2 text-sm leading-7 text-slate-300">{restaurantId ? "عدّل بيانات المطعم والمنيو ثم احفظ التغييرات." : "أدخل بيانات المطعم والمنيو ثم انشرها مباشرة."}</p>
         <p className="mt-3 text-xs leading-6 text-slate-400">حقول العربي والإنجليزي منفصلة. على الهاتف قد يقترح المتصفح لوحة المفاتيح المناسبة لكل حقل.</p>
       </header>
 
-      <form onSubmit={submit} className="space-y-6">
+      <form
+        ref={formRef}
+        onSubmit={submit}
+        onChangeCapture={markDirty}
+        onClickCapture={(event) => {
+          if (!(event.target instanceof Element)) return;
+          const button = event.target.closest<HTMLButtonElement>('button[type="button"]');
+          if (button && button.dataset.noDirty !== "true") markDirty();
+        }}
+        onInvalidCapture={(event) => {
+          let element = event.target instanceof HTMLElement ? event.target.parentElement : null;
+          while (element) {
+            if (element instanceof HTMLDetailsElement) element.open = true;
+            element = element.parentElement;
+          }
+        }}
+        className="space-y-6"
+      >
         {loadingRestaurant && <p role="status" className="text-sm text-slate-300">جارٍ تحميل بيانات المطعم...</p>}
-        <section className="rounded-3xl border border-white/10 bg-slate-800/70 p-5 shadow-lg shadow-black/10 sm:p-7">
-          <h2 className="flex items-center gap-3 text-xl font-bold"><span className="grid h-9 w-9 place-items-center rounded-xl bg-amber-400/10 text-amber-300">١</span>بيانات المطعم</h2>
+        <details className="group rounded-3xl border border-white/10 bg-slate-800/70 p-5 shadow-lg shadow-black/10 sm:p-7">
+          <summary className="flex cursor-pointer list-none items-center justify-between gap-4 marker:hidden">
+            <h2 className="flex items-center gap-3 text-xl font-bold"><span className="grid h-9 w-9 place-items-center rounded-xl bg-amber-400/10 text-amber-300">١</span>بيانات المطعم</h2>
+            <svg aria-hidden="true" viewBox="0 0 20 20" className="h-5 w-5 shrink-0 fill-none stroke-amber-300 transition-transform group-open:rotate-180" strokeWidth="1.8">
+              <path d="m5 7.5 5 5 5-5" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+          </summary>
           <div className="mt-5 grid gap-4 sm:grid-cols-2">
             <Field label="اسم المطعم بالعربي" value={form.name} onChange={(v) => update("name", v)} required />
             <Field label="اسم المطعم بالإنجليزي" value={form.nameEn} onChange={(v) => update("nameEn", v)} language="en" />
@@ -464,12 +687,32 @@ export default function RestaurantEditor({
               <Field label="خط الطول (Longitude)" value={form.longitude} onChange={(v) => update("longitude", v)} type="number" step="any" min="-180" max="180" dir="ltr" language="en" />
             </div>
             <p className="text-xs leading-6 text-slate-400 sm:col-span-2">أدخل الإحداثيات معاً لتحديد دبوس المطعم على الخريطة؛ يمكنك نسخها من Google Maps.</p>
-            <label className={labelClass}>
-              مستوى السعر
-              <select value={form.priceLevel} onChange={(event) => update("priceLevel", event.target.value)} className={fieldClass}>
-                <option value="1">$ — اقتصادي</option><option value="2">$$ — متوسط</option><option value="3">$$$ — مرتفع</option>
-              </select>
-            </label>
+            <fieldset className="rounded-xl border border-white/10 p-4 sm:col-span-2">
+              <legend className="px-2 text-sm font-medium text-slate-200">نطاق السعر اليدوي بالدينار (اختياري)</legend>
+              <p className="text-xs leading-6 text-slate-400">اترك الحدين فارغين ليُحسب النطاق تلقائياً من المنيو، أو أدخلهما معاً.</p>
+              <div className="mt-3 grid gap-4 sm:grid-cols-2">
+                <Field
+                  label="أدنى سعر (د.أ)"
+                  value={form.priceRangeMin}
+                  onChange={(value) => update("priceRangeMin", value)}
+                  type="number"
+                  step="0.01"
+                  min="0.01"
+                  dir="ltr"
+                  language="en"
+                />
+                <Field
+                  label="أعلى سعر (د.أ)"
+                  value={form.priceRangeMax}
+                  onChange={(value) => update("priceRangeMax", value)}
+                  type="number"
+                  step="0.01"
+                  min="0.01"
+                  dir="ltr"
+                  language="en"
+                />
+              </div>
+            </fieldset>
             <fieldset className="rounded-xl border border-white/10 p-4">
               <legend className="px-2 text-sm font-medium text-slate-200">أنواع الخدمة</legend>
               <div className="mt-2 flex flex-wrap gap-4">
@@ -495,6 +738,7 @@ export default function RestaurantEditor({
             <Field label="رابط تيك توك" value={form.tiktokUrl} onChange={(v) => update("tiktokUrl", v)} type="url" dir="ltr" language="en" placeholder="https://tiktok.com/@..." />
             <ImageUpload
               label="صورة الغلاف"
+              helperText="المقاس المعتمد: 1200 × 600 بكسل (نسبة 2:1)، وسيتم قص الزوائد تلقائياً."
               value={form.coverImage}
               onChange={(v) => update("coverImage", v)}
               onUploadingChange={(uploading) => setUploadingImages((count) => count + (uploading ? 1 : -1))}
@@ -518,10 +762,15 @@ export default function RestaurantEditor({
               />
             </label>
           </div>
-        </section>
+        </details>
 
-        <section className="rounded-3xl border border-white/10 bg-slate-800/70 p-5 shadow-lg shadow-black/10 sm:p-7">
-          <h2 className="flex items-center gap-3 text-xl font-bold"><span className="grid h-9 w-9 place-items-center rounded-xl bg-cyan-400/10 text-cyan-200">٢</span>الاتصال وساعات العمل</h2>
+        <details className="group rounded-3xl border border-white/10 bg-slate-800/70 p-5 shadow-lg shadow-black/10 sm:p-7">
+          <summary className="flex cursor-pointer list-none items-center justify-between gap-4 marker:hidden">
+            <h2 className="flex items-center gap-3 text-xl font-bold"><span className="grid h-9 w-9 place-items-center rounded-xl bg-cyan-400/10 text-cyan-200">٢</span>الاتصال وساعات العمل</h2>
+            <svg aria-hidden="true" viewBox="0 0 20 20" className="h-5 w-5 shrink-0 fill-none stroke-cyan-200 transition-transform group-open:rotate-180" strokeWidth="1.8">
+              <path d="m5 7.5 5 5 5-5" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+          </summary>
           <div className="mt-5 space-y-3">
             {phones.map((phone, index) => (
               <div key={index} className="flex items-end gap-2">
@@ -565,14 +814,20 @@ export default function RestaurantEditor({
               </div>
             ))}
           </div>
-        </section>
+        </details>
 
-        <section className="rounded-3xl border border-white/10 bg-slate-800/70 p-5 shadow-lg shadow-black/10 sm:p-7">
-          <div className="flex flex-wrap items-center justify-between gap-3">
+        <details className="group rounded-3xl border border-white/10 bg-slate-800/70 p-5 shadow-lg shadow-black/10 sm:p-7">
+          <summary className="flex cursor-pointer list-none items-center justify-between gap-4 marker:hidden">
             <h2 className="flex items-center gap-3 text-xl font-bold"><span className="grid h-9 w-9 place-items-center rounded-xl bg-violet-400/10 text-violet-200">٣</span>الفروع والمواقع</h2>
-            <button type="button" onClick={() => setBranches((current) => [...current, blankBranch()])} className="rounded-xl border border-violet-400/40 px-4 py-2 text-sm font-bold text-violet-200">+ إضافة فرع</button>
-          </div>
-          <div className="mt-5 space-y-4">
+            <svg aria-hidden="true" viewBox="0 0 20 20" className="h-5 w-5 shrink-0 fill-none stroke-violet-200 transition-transform group-open:rotate-180" strokeWidth="1.8">
+              <path d="m5 7.5 5 5 5-5" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+          </summary>
+          <div className="mt-5">
+            <div className="flex justify-end">
+              <button type="button" onClick={() => setBranches((current) => [...current, blankBranch()])} className="rounded-xl border border-violet-400/40 px-4 py-2 text-sm font-bold text-violet-200">+ إضافة فرع</button>
+            </div>
+            <div className="mt-5 space-y-4">
             {branches.map((branch, branchIndex) => (
               <fieldset key={branchIndex} className="rounded-xl border border-white/10 p-4">
                 <legend className="px-2 font-bold">فرع {branchIndex + 1}</legend>
@@ -621,116 +876,208 @@ export default function RestaurantEditor({
                 {branches.length > 1 && <button type="button" onClick={() => setBranches((current) => current.filter((_, i) => i !== branchIndex))} className="mt-4 text-sm text-red-300">حذف الفرع</button>}
               </fieldset>
             ))}
-          </div>
-        </section>
-
-        <section className="rounded-3xl border border-white/10 bg-slate-800/70 p-5 shadow-lg shadow-black/10 sm:p-7">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <h2 className="flex items-center gap-3 text-xl font-bold"><span className="grid h-9 w-9 place-items-center rounded-xl bg-emerald-400/10 text-emerald-200">٣</span>أقسام وأصناف المنيو</h2>
-              <p className="mt-1 text-sm text-slate-400">الأسعار بالدينار الأردني (JOD).</p>
             </div>
-            <button type="button" onClick={() => setCategories((current) => [...current, blankCategory()])} className="rounded-xl border border-amber-400/40 px-4 py-2 text-sm font-bold text-amber-300">+ إضافة قسم</button>
           </div>
-          <div className="mt-5 space-y-5">
+        </details>
+
+        <details className="group rounded-3xl border border-white/10 bg-slate-800/70 p-5 shadow-lg shadow-black/10 sm:p-7">
+          <summary className="flex cursor-pointer list-none items-center justify-between gap-4 marker:hidden">
+            <h2 className="flex items-center gap-3 text-xl font-bold"><span className="grid h-9 w-9 place-items-center rounded-xl bg-emerald-400/10 text-emerald-200">٤</span>أقسام وأصناف المنيو</h2>
+            <svg aria-hidden="true" viewBox="0 0 20 20" className="h-5 w-5 shrink-0 fill-none stroke-emerald-200 transition-transform group-open:rotate-180" strokeWidth="1.8">
+              <path d="m5 7.5 5 5 5-5" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+          </summary>
+          <div className="mt-5">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <p className="text-sm text-slate-400">الأسعار بالدينار الأردني (JOD).</p>
+              <button type="button" onClick={addCategory} className="rounded-xl border border-amber-400/40 px-4 py-2 text-sm font-bold text-amber-300">+ إضافة قسم</button>
+            </div>
+            <div className="mt-5 space-y-5">
             {categories.map((category, categoryIndex) => (
-              <fieldset key={categoryIndex} className="rounded-xl border border-white/10 p-4">
-                <legend className="px-2 font-bold">قسم {categoryIndex + 1}</legend>
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <Field label="اسم القسم بالعربي" value={category.name} onChange={(v) => updateCategory(categoryIndex, "name", v)} required />
-                  <Field label="اسم القسم بالإنجليزي" value={category.nameEn} onChange={(v) => updateCategory(categoryIndex, "nameEn", v)} language="en" />
+              <details
+                key={categoryIndex}
+                open={openCategories.has(categoryIndex)}
+                onToggle={(event) => {
+                  const isOpen = event.currentTarget.open;
+                  setOpenCategories((current) => {
+                    const next = new Set(current);
+                    if (isOpen) next.add(categoryIndex);
+                    else next.delete(categoryIndex);
+                    return next;
+                  });
+                }}
+                className="rounded-xl border border-white/10 bg-slate-900/35 p-4"
+              >
+                <summary className="flex cursor-pointer list-none items-center justify-between gap-3 rounded-lg text-sm font-bold marker:hidden">
+                  <span className="min-w-0 truncate">{category.name || category.nameEn || `قسم ${categoryIndex + 1}`}</span>
+                  <span className="flex shrink-0 items-center gap-2 text-xs font-medium text-slate-400">
+                    {category.items.length} أصناف
+                    <span aria-hidden="true" className="text-amber-300">⌄</span>
+                  </span>
+                </summary>
+                <div className="mt-4">
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <Field label="اسم القسم بالعربي" value={category.name} onChange={(v) => updateCategory(categoryIndex, "name", v)} required />
+                    <Field label="اسم القسم بالإنجليزي" value={category.nameEn} onChange={(v) => updateCategory(categoryIndex, "nameEn", v)} language="en" />
+                  </div>
+                  <div className="mt-4 space-y-3">
+                    {category.items.map((item, itemIndex) => {
+                      const itemKey = `${categoryIndex}:${itemIndex}`;
+                      return (
+                        <details
+                          key={itemIndex}
+                          open={openItems.has(itemKey)}
+                          onToggle={(event) => {
+                            const isOpen = event.currentTarget.open;
+                            setOpenItems((current) => {
+                              const next = new Set(current);
+                              if (isOpen) next.add(itemKey);
+                              else next.delete(itemKey);
+                              return next;
+                            });
+                          }}
+                          className="rounded-xl border border-white/[0.08] bg-slate-900/80 p-4"
+                        >
+                          <summary className="flex cursor-pointer list-none items-center justify-between gap-3 marker:hidden">
+                            <span className="min-w-0 truncate font-bold">{item.name || item.nameEn || `صنف ${itemIndex + 1}`}</span>
+                            <span className="flex shrink-0 items-center gap-2 text-xs text-slate-400">
+                              {item.price ? `${item.price} د.أ` : "بيانات الصنف"}
+                              <span aria-hidden="true" className="text-amber-300">⌄</span>
+                            </span>
+                          </summary>
+                          <div className="mt-4">
+                            {category.items.length > 1 && (
+                              <div className="mb-3 flex justify-end">
+                                <button type="button" onClick={() => removeItem(categoryIndex, itemIndex)} className="text-sm text-red-300">حذف الصنف</button>
+                              </div>
+                            )}
+                            <div className="grid gap-3 sm:grid-cols-2">
+                              <Field label="اسم الصنف بالعربي" value={item.name} onChange={(v) => updateItem(categoryIndex, itemIndex, "name", v)} required />
+                              <Field label="اسم الصنف بالإنجليزي" value={item.nameEn} onChange={(v) => updateItem(categoryIndex, itemIndex, "nameEn", v)} language="en" />
+                              <Field label="السعر (JOD)" value={item.price} onChange={(v) => updateItem(categoryIndex, itemIndex, "price", v)} type="number" step="0.01" min="0" required dir="ltr" language="en" />
+                              <label className={labelClass}>
+                                نوع الوجبة الموحد
+                                <select
+                                  value={item.mealType}
+                                  onChange={(event) => updateItem(categoryIndex, itemIndex, "mealType", event.target.value)}
+                                  className={fieldClass}
+                                >
+                                  {mealTypes.map((mealType) => (
+                                    <option key={mealType} value={mealType}>{mealType}</option>
+                                  ))}
+                                </select>
+                              </label>
+                              <ImageUpload
+                                label="صورة الصنف"
+                                value={item.image}
+                                onChange={(v) => updateItem(categoryIndex, itemIndex, "image", v)}
+                                onUploadingChange={(uploading) => setUploadingImages((count) => count + (uploading ? 1 : -1))}
+                              />
+                              <Field label="وسوم، افصل بينها بفاصلة" value={item.tags} onChange={(v) => updateItem(categoryIndex, itemIndex, "tags", v)} placeholder="حار، الأكثر طلباً" />
+                              <div className="sm:col-span-2">
+                                <label htmlFor={`item-description-${categoryIndex}-${itemIndex}`} className={labelClass}>وصف الصنف بالعربي</label>
+                                <textarea
+                                  id={`item-description-${categoryIndex}-${itemIndex}`}
+                                  value={item.description}
+                                  onChange={(event) => updateItem(categoryIndex, itemIndex, "description", event.target.value)}
+                                  lang="ar"
+                                  dir="rtl"
+                                  rows={2}
+                                  className={fieldClass}
+                                />
+                                <label htmlFor={`item-description-en-${categoryIndex}-${itemIndex}`} className={`${labelClass} mt-4`}>وصف الصنف بالإنجليزي</label>
+                                <textarea
+                                  id={`item-description-en-${categoryIndex}-${itemIndex}`}
+                                  value={item.descriptionEn}
+                                  onChange={(event) => updateItem(categoryIndex, itemIndex, "descriptionEn", event.target.value)}
+                                  lang="en"
+                                  dir="ltr"
+                                  rows={2}
+                                  className={fieldClass}
+                                />
+                              </div>
+                            </div>
+                          </div>
+                        </details>
+                      );
+                    })}
+                  </div>
+                  <div className="mt-3 flex flex-wrap gap-3">
+                    <button type="button" onClick={() => addItem(categoryIndex)} className="text-sm font-bold text-amber-400">+ إضافة صنف</button>
+                    {categories.length > 1 && <button type="button" onClick={() => removeCategory(categoryIndex)} className="text-sm text-red-300">حذف القسم</button>}
+                  </div>
                 </div>
-                <div className="mt-4 space-y-4">
-                  {category.items.map((item, itemIndex) => (
-                    <div key={itemIndex} className="rounded-xl bg-slate-900/80 p-4">
-                      <div className="mb-3 flex items-center justify-between">
-                        <h3 className="font-bold">صنف {itemIndex + 1}</h3>
-                        {category.items.length > 1 && (
-                          <button type="button" onClick={() => setCategories((current) => current.map((entry, i) => i === categoryIndex ? { ...entry, items: entry.items.filter((_, j) => j !== itemIndex) } : entry))} className="text-sm text-red-300">حذف الصنف</button>
-                        )}
-                      </div>
-                      <div className="grid gap-3 sm:grid-cols-2">
-                        <Field label="اسم الصنف بالعربي" value={item.name} onChange={(v) => updateItem(categoryIndex, itemIndex, "name", v)} required />
-                        <Field label="اسم الصنف بالإنجليزي" value={item.nameEn} onChange={(v) => updateItem(categoryIndex, itemIndex, "nameEn", v)} language="en" />
-                        <Field label="السعر (JOD)" value={item.price} onChange={(v) => updateItem(categoryIndex, itemIndex, "price", v)} type="number" step="0.01" min="0" required dir="ltr" language="en" />
-                        <label className={labelClass}>
-                          نوع الوجبة الموحد
-                          <select
-                            value={item.mealType}
-                            onChange={(event) => updateItem(categoryIndex, itemIndex, "mealType", event.target.value)}
-                            className={fieldClass}
-                          >
-                            {mealTypes.map((mealType) => (
-                              <option key={mealType} value={mealType}>{mealType}</option>
-                            ))}
-                          </select>
-                        </label>
-                        <ImageUpload
-                          label="صورة الصنف"
-                          value={item.image}
-                          onChange={(v) => updateItem(categoryIndex, itemIndex, "image", v)}
-                          onUploadingChange={(uploading) => setUploadingImages((count) => count + (uploading ? 1 : -1))}
-                        />
-                        <Field label="وسوم، افصل بينها بفاصلة" value={item.tags} onChange={(v) => updateItem(categoryIndex, itemIndex, "tags", v)} placeholder="حار، الأكثر طلباً" />
-                        <div className="sm:col-span-2">
-                          <label htmlFor={`item-description-${categoryIndex}-${itemIndex}`} className={labelClass}>وصف الصنف بالعربي</label>
-                          <textarea
-                            id={`item-description-${categoryIndex}-${itemIndex}`}
-                            value={item.description}
-                            onChange={(event) => updateItem(categoryIndex, itemIndex, "description", event.target.value)}
-                            lang="ar"
-                            dir="rtl"
-                            rows={2}
-                            className={fieldClass}
-                          />
-                          <label htmlFor={`item-description-en-${categoryIndex}-${itemIndex}`} className={`${labelClass} mt-4`}>وصف الصنف بالإنجليزي</label>
-                          <textarea
-                            id={`item-description-en-${categoryIndex}-${itemIndex}`}
-                            value={item.descriptionEn}
-                            onChange={(event) => updateItem(categoryIndex, itemIndex, "descriptionEn", event.target.value)}
-                            lang="en"
-                            dir="ltr"
-                            rows={2}
-                            className={fieldClass}
-                          />
-                        </div>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-                <div className="mt-3 flex flex-wrap gap-3">
-                  <button type="button" onClick={() => setCategories((current) => current.map((entry, i) => i === categoryIndex ? { ...entry, items: [...entry.items, blankItem()] } : entry))} className="text-sm font-bold text-amber-400">+ إضافة صنف</button>
-                  {categories.length > 1 && <button type="button" onClick={() => setCategories((current) => current.filter((_, i) => i !== categoryIndex))} className="text-sm text-red-300">حذف القسم</button>}
-                </div>
-              </fieldset>
+              </details>
             ))}
+            </div>
           </div>
-        </section>
+        </details>
 
         {error && <p role="alert" className="rounded-xl border border-red-400/30 bg-red-950/40 p-4 text-sm text-red-200">{error}</p>}
         {message && <p role="status" className="rounded-xl border border-emerald-400/30 bg-emerald-950/40 p-4 text-sm text-emerald-200">{message}</p>}
         <div className="flex flex-col-reverse gap-3 sm:flex-row">
-          {restaurantId && onCancel && (
-            <button type="button" onClick={onCancel} disabled={loading} className="rounded-xl border border-white/15 px-5 py-4 font-bold text-slate-200 disabled:opacity-60">
-              إلغاء التعديل
-            </button>
-          )}
           <button type="submit" disabled={loading || loadingRestaurant || uploadingImages > 0} className="w-full rounded-xl bg-amber-400 px-5 py-4 font-bold text-slate-950 disabled:cursor-wait disabled:opacity-60">
             {loading ? (restaurantId ? "جارٍ حفظ التعديلات..." : "جارٍ الحفظ والنشر...") : (restaurantId ? "حفظ التعديلات" : "حفظ ونشر")}
           </button>
         </div>
       </form>
+
+      {showUnsavedDialog && (
+        <div className="fixed inset-0 z-[1100] grid place-items-center bg-slate-950/85 p-4 backdrop-blur-sm">
+          <section
+            role="alertdialog"
+            aria-modal="true"
+            aria-labelledby="unsaved-changes-title"
+            aria-describedby="unsaved-changes-description"
+            className="w-full max-w-md rounded-2xl border border-white/10 bg-slate-800 p-6 shadow-2xl"
+          >
+            <h2 id="unsaved-changes-title" className="text-xl font-bold text-white">تغييراتك لم تُحفظ</h2>
+            <p id="unsaved-changes-description" className="mt-3 text-sm leading-7 text-slate-300">
+              هل تريد حفظ التعديلات قبل المغادرة؟ يمكنك أيضاً المتابعة في التعديل أو المغادرة دون حفظ.
+            </p>
+            {error && <p role="alert" className="mt-3 rounded-xl bg-red-950/50 p-3 text-sm text-red-200">{error}</p>}
+            <div className="mt-6 grid gap-2">
+              <button
+                type="button"
+                onClick={() => void saveAndLeave()}
+                disabled={loading || loadingRestaurant || uploadingImages > 0}
+                className="rounded-xl bg-amber-400 px-4 py-3 text-sm font-bold text-slate-950 disabled:cursor-wait disabled:opacity-60"
+              >
+                {loading ? "جارٍ حفظ التعديلات..." : "حفظ ومغادرة"}
+              </button>
+              <button
+                type="button"
+                onClick={continueEditing}
+                disabled={loading}
+                className="rounded-xl border border-white/15 px-4 py-3 text-sm font-semibold text-slate-200 hover:bg-white/[0.05] disabled:opacity-60"
+              >
+                متابعة التعديل
+              </button>
+              <button
+                type="button"
+                onClick={leaveWithoutSaving}
+                disabled={loading}
+                className="rounded-xl px-4 py-3 text-sm font-semibold text-red-300 hover:bg-red-400/10 disabled:opacity-60"
+              >
+                مغادرة دون حفظ
+              </button>
+            </div>
+          </section>
+        </div>
+      )}
     </main>
   );
 }
 
 function ImageUpload({
   label,
+  helperText,
   value,
   onChange,
   onUploadingChange,
 }: {
   label: string;
+  helperText?: string;
   value: string;
   onChange: (value: string) => void;
   onUploadingChange: (uploading: boolean) => void;
@@ -777,6 +1124,7 @@ function ImageUpload({
   return (
     <div className={labelClass}>
       {label}
+      {helperText && <p className="text-xs font-normal text-slate-400">{helperText}</p>}
       <input
         type="url"
         lang="en"

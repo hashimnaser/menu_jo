@@ -82,5 +82,9 @@ npm run dev     # http://localhost:3000
    data; it is never sent to the browser. Do not expose or commit these values.
 9. Run [`supabase/restaurant_page_enhancements.sql`](./supabase/restaurant_page_enhancements.sql)
    to add restaurant service types and social links. The migration preserves
-   existing numeric price levels; the admin and restaurant page display them
-   as `$`, `$$`, or `$$$`.
+   existing numeric price levels for compatibility.
+10. For an existing project, run
+    [`supabase/restaurant_price_range.sql`](./supabase/restaurant_price_range.sql)
+    to allow an optional manual JOD minimum and maximum on each restaurant.
+    Leave both fields empty in the admin editor to calculate the range from
+    available menu items automatically.

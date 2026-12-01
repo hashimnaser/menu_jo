@@ -50,7 +50,8 @@ type RestaurantInput = {
   longitude?: number | null;
   googleMapsUrl?: string;
   description: string;
-  priceLevel: number;
+  priceRangeMin: number | null;
+  priceRangeMax: number | null;
   serviceTypes: string[];
   instagramUrl: string;
   facebookUrl: string;
@@ -144,9 +145,18 @@ function isValidInput(value: unknown): value is RestaurantInput {
     (typeof input.restaurantId !== "string" ||
       !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(input.restaurantId))
   ) return false;
-  const priceLevel = input.priceLevel;
   if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug) || slug.length > 80) return false;
-  if (typeof priceLevel !== "number" || !Number.isInteger(priceLevel) || priceLevel < 1 || priceLevel > 3) return false;
+  const priceRangeMin = input.priceRangeMin;
+  const priceRangeMax = input.priceRangeMax;
+  const priceRangeIsEmpty = priceRangeMin === null && priceRangeMax === null;
+  const priceRangeIsValid =
+    typeof priceRangeMin === "number" &&
+    Number.isFinite(priceRangeMin) &&
+    priceRangeMin > 0 &&
+    typeof priceRangeMax === "number" &&
+    Number.isFinite(priceRangeMax) &&
+    priceRangeMax >= priceRangeMin;
+  if (!priceRangeIsEmpty && !priceRangeIsValid) return false;
   if (
     !isValidCoordinates(input.latitude, input.longitude) ||
     (input.googleMapsUrl !== undefined &&
@@ -220,15 +230,16 @@ function isValidInput(value: unknown): value is RestaurantInput {
         !isHttpUrl(item.image) ||
         typeof item.mealType !== "string" ||
         ![
-          "شاورما دجاج عربي",
-          "ساندويتش شاورما",
+          "شاورما",
           "بروستد",
           "منسف",
-          "برغر لحم",
-          "برغر دجاج",
-          "مناقيش",
-          "مشاوي",
-          "وجبات عائلية",
+          "برغر",
+          "سناك",
+          "زنجر",
+          "مقبلات",
+          "فاهيتا",
+          "دجاج مشوي",
+          "أرز ودجاج",
           "مشروبات",
           "أخرى",
         ].includes(item.mealType) ||
@@ -279,7 +290,7 @@ export async function GET(request: NextRequest) {
     const [{ data: restaurant, error }, enhancementsResult] = await Promise.all([
       supabase
       .from("restaurants")
-      .select("id,name,name_ar,name_en,slug,description,logo,logo_url,cover_image,cover_url,cuisine,cuisine_en,location,location_en,latitude,longitude,google_maps_url,price_level,phone,whatsapp,working_hours,is_open_now,categories(id,name,name_en,sort_order,items(id,name_ar,name_en,description_ar,description_en,price,image_url,tags,meal_type,is_available)),branches(id,area_id,branch_name_ar,branch_name_en,address_ar,address_en,google_maps_url,latitude,longitude,phone,whatsapp,working_hours,is_open,areas(id,city_id,name_ar,name_en,slug))")
+      .select("id,name,name_ar,name_en,slug,description,logo,logo_url,cover_image,cover_url,cuisine,cuisine_en,location,location_en,latitude,longitude,google_maps_url,price_range_min,price_range_max,phone,whatsapp,working_hours,is_open_now,categories(id,name,name_en,sort_order,items(id,name_ar,name_en,description_ar,description_en,price,image_url,tags,meal_type,is_available)),branches(id,area_id,branch_name_ar,branch_name_en,address_ar,address_en,google_maps_url,latitude,longitude,phone,whatsapp,working_hours,is_open,areas(id,city_id,name_ar,name_en,slug))")
       .eq("id", restaurantId)
       .maybeSingle(),
       supabase.from("restaurants")
@@ -411,7 +422,8 @@ async function createRestaurant(request: NextRequest) {
       latitude: body.latitude ?? null,
       longitude: body.longitude ?? null,
       google_maps_url: body.googleMapsUrl?.trim() || null,
-      price_level: body.priceLevel,
+      price_range_min: body.priceRangeMin,
+      price_range_max: body.priceRangeMax,
       service_types: body.serviceTypes,
       instagram_url: body.instagramUrl.trim() || null,
       facebook_url: body.facebookUrl.trim() || null,
@@ -482,6 +494,7 @@ async function createRestaurant(request: NextRequest) {
       price: item.price,
       image: item.image.trim() || null,
       tags: item.tags.map((tag) => tag.trim()).filter(Boolean),
+      meal_type: item.mealType,
       is_available: item.isAvailable ?? true,
       category_id: categoryIds.get(category.name.trim())!,
     })),
@@ -622,7 +635,8 @@ async function updateRestaurant(body: RestaurantInput, supabase: ReturnType<type
         latitude: body.latitude ?? null,
         longitude: body.longitude ?? null,
         google_maps_url: body.googleMapsUrl?.trim() || null,
-        price_level: body.priceLevel,
+        price_range_min: body.priceRangeMin,
+        price_range_max: body.priceRangeMax,
         service_types: body.serviceTypes,
         instagram_url: body.instagramUrl.trim() || null,
         facebook_url: body.facebookUrl.trim() || null,

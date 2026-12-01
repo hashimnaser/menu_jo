@@ -33,6 +33,8 @@ export type Database = {
           cuisine: string | null;
           cuisine_en: string | null;
           price_level: number | null;
+          price_range_min: number | null;
+          price_range_max: number | null;
           service_types: string[];
           instagram_url: string | null;
           facebook_url: string | null;
@@ -64,6 +66,8 @@ export type Database = {
           cuisine?: string | null;
           cuisine_en?: string | null;
           price_level?: number | null;
+          price_range_min?: number | null;
+          price_range_max?: number | null;
           service_types?: string[];
           instagram_url?: string | null;
           facebook_url?: string | null;
@@ -95,6 +99,8 @@ export type Database = {
           cuisine?: string | null;
           cuisine_en?: string | null;
           price_level?: number | null;
+          price_range_min?: number | null;
+          price_range_max?: number | null;
           service_types?: string[];
           instagram_url?: string | null;
           facebook_url?: string | null;

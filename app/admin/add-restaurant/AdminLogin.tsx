@@ -23,7 +23,7 @@ export default function AdminLogin() {
         setError(result.error ?? "تعذر تسجيل الدخول.");
         return;
       }
-      window.location.reload();
+      window.location.replace("/admin");
     } catch {
       setError("تعذر الاتصال بالخادم. حاول مرة أخرى.");
     } finally {

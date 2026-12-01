@@ -39,13 +39,14 @@ export type Restaurant = {
   cityEn?: string | null;
   averageRating?: number;
   reviewCount?: number;
+  priceRangeMin?: number | null;
+  priceRangeMax?: number | null;
   latitude?: number | null;
   longitude?: number | null;
   googleMapsUrl?: string | null;
   area?: string | null;
   areaEn?: string | null;
   branches?: Branch[];
-  priceLevel?: number | null;
   serviceTypes?: string[];
   instagramUrl?: string | null;
   facebookUrl?: string | null;

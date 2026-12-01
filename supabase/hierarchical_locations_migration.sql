@@ -69,32 +69,39 @@ create table if not exists public.items (
   unique (category_id, name_ar)
 );
 
-do $$
-begin
-  if not exists (
-    select 1
-    from pg_constraint
-    where conname = 'items_meal_type_check'
-      and conrelid = 'public.items'::regclass
-  ) then
-    alter table public.items
-      add constraint items_meal_type_check check (
-        meal_type in (
-          'شاورما دجاج عربي',
-          'ساندويتش شاورما',
-          'بروستد',
-          'منسف',
-          'برغر لحم',
-          'برغر دجاج',
-          'مناقيش',
-          'مشاوي',
-          'وجبات عائلية',
-          'مشروبات',
-          'أخرى'
-        )
-      );
-  end if;
-end $$;
+alter table public.items
+  drop constraint if exists items_meal_type_check;
+
+update public.items
+set meal_type = case
+  when name_ar ilike '%زنجر%' then 'زنجر'
+  when meal_type in ('شاورما دجاج عربي', 'ساندويتش شاورما') then 'شاورما'
+  when meal_type in ('برغر لحم', 'برغر دجاج') then 'برغر'
+  when meal_type in ('مناقيش', 'مشاوي', 'وجبات عائلية') then 'أخرى'
+  else meal_type
+end
+where meal_type not in (
+  'شاورما', 'بروستد', 'منسف', 'برغر', 'سناك', 'زنجر', 'مقبلات',
+  'فاهيتا', 'دجاج مشوي', 'أرز ودجاج', 'مشروبات', 'أخرى'
+);
+
+alter table public.items
+  add constraint items_meal_type_check check (
+    meal_type in (
+      'شاورما',
+      'بروستد',
+      'منسف',
+      'برغر',
+      'سناك',
+      'زنجر',
+      'مقبلات',
+      'فاهيتا',
+      'دجاج مشوي',
+      'أرز ودجاج',
+      'مشروبات',
+      'أخرى'
+    )
+  );
 
 insert into public.cities (name_ar, name_en, slug)
 values
@@ -181,24 +188,14 @@ select
   mi.description_en,
   case
     when mi.name_ar ilike '%مشروب%' then 'مشروبات'
-    when mi.name_ar ilike '%عائلي%' or mi.name_ar ilike '%سطل%' then 'وجبات عائلية'
+    when mi.name_ar ilike '%زنجر%' then 'زنجر'
+    when mi.name_ar ilike '%برغر%' or mi.name_ar ilike '%برجر%' then 'برغر'
+    when mi.name_ar ilike '%عائلي%' or mi.name_ar ilike '%سطل%' then 'أخرى'
     when mi.name_ar ilike '%منسف%' then 'منسف'
     when mi.name_ar ilike '%بروستد%' then 'بروستد'
-    when mi.name_ar ilike '%مناقيش%' or mi.name_ar ilike '%منقوش%' then 'مناقيش'
-    when mi.name_ar ilike '%مشاوي%' or mi.name_ar ilike '%تكة%' or mi.name_ar ilike '%شيش%' then 'مشاوي'
-    when mi.name_ar ilike '%زنجر%' then 'برغر دجاج'
-    when mi.name_ar ilike '%برغر%' or mi.name_ar ilike '%برجر%' then
-      case
-        when mi.name_ar ilike '%دجاج%' or mi.name_ar ilike '%فراخ%' then 'برغر دجاج'
-        else 'برغر لحم'
-      end
-    when mi.name_ar ilike '%عربي%' or mi.name_ar ilike '%حلبي%' or mi.name_ar ilike '%فرنسي%' or mi.name_ar ilike '%إيطالي%' or mi.name_ar ilike '%شاورمجي%' then 'ساندويتش شاورما'
-    when mi.name_ar ilike '%شاورما%' then
-      case
-        when mi.name_ar ilike '%دجاج%' and mi.name_ar ilike '%عربي%' then 'شاورما دجاج عربي'
-        when mi.name_ar ilike '%ساندويتش%' or mi.name_ar ilike '%ساندويش%' then 'ساندويتش شاورما'
-        else 'ساندويتش شاورما'
-      end
+    when mi.name_ar ilike '%شاورما%' or mi.name_ar ilike '%شاورمجي%' then 'شاورما'
+    when mi.name_ar ilike '%مناقيش%' or mi.name_ar ilike '%منقوش%' then 'أخرى'
+    when mi.name_ar ilike '%مشاوي%' or mi.name_ar ilike '%تكة%' or mi.name_ar ilike '%شيش%' then 'أخرى'
     else 'أخرى'
   end,
   mi.is_available

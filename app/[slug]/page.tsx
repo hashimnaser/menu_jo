@@ -8,6 +8,7 @@ import RestaurantReviews from "@/components/RestaurantReviews";
 import RestaurantMenu from "@/components/RestaurantMenu";
 import RestaurantActions from "@/components/RestaurantActions";
 import { getLocale, localizedValue, type Locale } from "@/lib/i18n";
+import { formatPriceRange, getPriceRange } from "@/lib/price-range";
 
 type Props = { params: { slug: string } };
 
@@ -36,8 +37,9 @@ async function getRestaurant(slug: string, locale: Locale = "ar"): Promise<Resta
     supabase
       .from("restaurants")
       .select(
-        "id,name,name_ar,name_en,slug,description,description_en,logo,logo_url,cover_image,cover_url,rating,location,location_en,phone,whatsapp,cuisine,cuisine_en,price_level,created_at,categories(id,name,name_en,sort_order,restaurant_id,created_at,items(id,name_ar,name_en,description_ar,description_en,price,image_url,meal_type,is_available,category_id,created_at)),branches(id,branch_name_ar,branch_name_en,address_ar,address_en,latitude,longitude,google_maps_url,phone,whatsapp,working_hours,is_open,area_id,areas(id,name_ar,name_en,slug,city_id,cities(id,name_ar,name_en,slug)))",
+        "id,name,name_ar,name_en,slug,description,description_en,logo,logo_url,cover_image,cover_url,rating,location,location_en,phone,whatsapp,cuisine,cuisine_en,price_range_min,price_range_max,created_at,categories(id,name,name_en,sort_order,restaurant_id,created_at,items(id,name_ar,name_en,description_ar,description_en,price,image_url,meal_type,is_available,category_id,created_at)),branches(id,branch_name_ar,branch_name_en,address_ar,address_en,latitude,longitude,google_maps_url,phone,whatsapp,working_hours,is_open,area_id,areas(id,name_ar,name_en,slug,city_id,cities(id,name_ar,name_en,slug)))",
       )
+      .order("sort_order", { referencedTable: "categories", ascending: true })
       .eq("slug", slug)
       .maybeSingle(),
     supabase
@@ -68,6 +70,18 @@ async function getRestaurant(slug: string, locale: Locale = "ar"): Promise<Resta
   if (coordinatesResult.error && !coordinatesUnavailable) {
     throw new Error(`Could not load restaurant coordinates "${slug}" from Supabase: ${coordinatesResult.error.message}`);
   }
+
+  const { data: reviews, error: reviewsError } = await supabase
+    .from("reviews")
+    .select("rating")
+    .eq("restaurant_id", data.id);
+  if (reviewsError) {
+    throw new Error(`Could not load restaurant reviews "${slug}" from Supabase: ${reviewsError.message}`);
+  }
+  const reviewCount = reviews.length;
+  const averageRating = reviewCount
+    ? reviews.reduce((total, review) => total + review.rating, 0) / reviewCount
+    : 0;
 
   const branchRows = Array.isArray(data.branches)
     ? data.branches
@@ -125,7 +139,10 @@ async function getRestaurant(slug: string, locale: Locale = "ar"): Promise<Resta
     cuisineEn: data.cuisine ? [data.cuisine_en] : data.categories.map((category) => category.name_en),
     phoneNumbers,
     whatsapp: (primaryBranch?.whatsapp ?? data.whatsapp ?? phoneNumbers[0])?.replace(/\D/g, ""),
-    priceLevel: data.price_level,
+    priceRangeMin: data.price_range_min,
+    priceRangeMax: data.price_range_max,
+    averageRating,
+    reviewCount,
     serviceTypes: enhancementsResult.data?.service_types ?? [],
     instagramUrl: enhancementsResult.data?.instagram_url ?? null,
     facebookUrl: enhancementsResult.data?.facebook_url ?? null,
@@ -175,13 +192,15 @@ export default async function MenuPage({ params }: Props) {
   const r = await getRestaurant(params.slug, locale);
   if (!r) notFound();
 
+  const priceRange = getPriceRange(r.categories, r.priceRangeMin, r.priceRangeMax);
+  const formattedPriceRange = priceRange ? formatPriceRange(priceRange, locale) : null;
   const jsonLd = {
     "@context": "https://schema.org",
     "@type": "Restaurant",
     name: r.name,
     servesCuisine: r.cuisine,
     telephone: r.phoneNumbers?.[0],
-    priceRange: "$".repeat(Math.max(1, Math.min(3, r.priceLevel ?? 1))),
+    ...(formattedPriceRange ? { priceRange: formattedPriceRange } : {}),
     address: {
       "@type": "PostalAddress",
       addressLocality: r.area ?? r.city,
@@ -203,7 +222,6 @@ export default async function MenuPage({ params }: Props) {
     },
   };
   const mapUrl = getRestaurantMapUrl(r);
-  const priceRange = "$".repeat(Math.max(1, Math.min(3, r.priceLevel ?? 1)));
   const socialLinks = [
     { href: r.instagramUrl, domain: "instagram.com", label: "Instagram", icon: "ig" },
     { href: r.facebookUrl, domain: "facebook.com", label: "Facebook", icon: "f" },
@@ -218,11 +236,11 @@ export default async function MenuPage({ params }: Props) {
 
       <div className="mx-auto max-w-4xl">
         <section className="mt-3 overflow-hidden rounded-[2rem] border border-white/10 bg-surface shadow-xl shadow-black/20">
-          <div className="restaurant-art relative flex min-h-40 items-center justify-center overflow-hidden bg-slate-950/70 sm:min-h-56">
+          <div className="restaurant-art relative flex aspect-[2/1] items-center justify-center overflow-hidden bg-slate-950/70">
             {r.coverImage ? (
-              <img src={r.coverImage} alt="" className="relative z-10 max-h-64 w-full object-contain sm:max-h-80" />
+              <img src={r.coverImage} alt="" className="absolute inset-0 z-10 h-full w-full object-cover" />
             ) : (
-              <span aria-hidden="true" className="py-12 text-6xl opacity-70">🍽️</span>
+              <span aria-hidden="true" className="relative z-10 text-6xl opacity-70">🍽️</span>
             )}
           </div>
           <div className="p-4 sm:p-6">
@@ -234,18 +252,40 @@ export default async function MenuPage({ params }: Props) {
               locale={locale}
             />
             <div className="mt-5 flex flex-wrap items-center gap-4">
-              {r.logo && <img src={r.logo} alt={`شعار ${r.name}`} className="h-16 w-16 rounded-2xl border border-white/10 bg-slate-900/70 object-contain p-2 sm:h-20 sm:w-20" />}
               <div>
                 <h1 className="text-2xl font-bold tracking-tight text-white sm:text-3xl">{r.name}</h1>
                 <div className="mt-2 flex flex-wrap items-center gap-2">
+                  <span
+                    className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-turmeric/20 bg-turmeric/[0.07] px-3 py-1 text-sm font-semibold text-white/90"
+                    dir="ltr"
+                    aria-label={
+                      r.reviewCount
+                        ? locale === "ar"
+                          ? `التقييم ${r.averageRating?.toFixed(1)} من 5، ${r.reviewCount} تقييم`
+                          : `Rating ${r.averageRating?.toFixed(1)} out of 5, ${r.reviewCount} reviews`
+                        : locale === "ar"
+                          ? "لا توجد تقييمات بعد"
+                          : "No reviews yet"
+                    }
+                  >
+                    <span aria-hidden="true" className="text-turmeric">★</span>
+                    <span className="tabular-nums">{r.reviewCount ? r.averageRating?.toFixed(1) : "—"}</span>
+                    <span className="text-xs font-medium text-white/50">({r.reviewCount ?? 0})</span>
+                  </span>
                   {r.cuisine.length > 0 && (
                     <span className="inline-flex max-w-full rounded-full border border-white/10 bg-slate-900/40 px-3 py-1.5 text-sm text-white/75">
                       {r.cuisine.join(" · ")}
                     </span>
                   )}
-                  <span className="inline-flex rounded-full border border-turmeric/25 bg-turmeric/10 px-3 py-1.5 text-sm font-bold tracking-widest text-turmeric" aria-label={locale === "ar" ? `مستوى السعر ${priceRange}` : `Price level ${priceRange}`}>
-                    {priceRange}
-                  </span>
+                  {formattedPriceRange && (
+                    <span
+                      className="inline-flex max-w-full whitespace-nowrap rounded-full border border-turmeric/25 bg-turmeric/10 px-2.5 py-1 text-xs font-bold tabular-nums text-turmeric sm:px-3 sm:py-1.5 sm:text-sm"
+                      dir="ltr"
+                      aria-label={locale === "ar" ? `نطاق أسعار الوجبات الفردية ${formattedPriceRange}` : `Individual meal price range ${formattedPriceRange}`}
+                    >
+                      {formattedPriceRange}
+                    </span>
+                  )}
                 </div>
               </div>
             </div>

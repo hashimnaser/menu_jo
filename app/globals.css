@@ -14,6 +14,8 @@ body {
 .menu-category-scroll::-webkit-scrollbar { display: none; }
 .browse-category-scroll { scrollbar-width: none; -ms-overflow-style: none; }
 .browse-category-scroll::-webkit-scrollbar { display: none; }
+.admin-editor-scroll { scrollbar-width: none; -ms-overflow-style: none; }
+.admin-editor-scroll::-webkit-scrollbar { display: none; }
 .hero-panel {
   background:
     radial-gradient(ellipse at 8% 100%, rgba(245, 158, 11, 0.16), transparent 34%),

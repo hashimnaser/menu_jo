@@ -1,5 +1,6 @@
 import { cookies } from "next/headers";
 import AdminLogin from "./add-restaurant/AdminLogin";
+import AdminNavigation from "./AdminNavigation";
 import { ADMIN_COOKIE_NAME, isAdminConfigured, isValidAdminSession } from "@/lib/admin-auth";
 
 export default function AdminGate({ children }: { children: React.ReactNode }) {
@@ -23,11 +24,7 @@ export default function AdminGate({ children }: { children: React.ReactNode }) {
           <p className="text-xs font-bold tracking-[0.18em] text-amber-300">MENUJO · ADMIN</p>
           <p className="mt-1 text-sm text-slate-400">مساحة مرتبة لإدارة مطاعمك</p>
         </div>
-        <nav aria-label="روابط لوحة الإدارة" className="flex items-center gap-2 rounded-2xl border border-white/10 bg-slate-900/70 p-1.5">
-          <a href="/admin" className="rounded-xl px-3 py-2 text-sm font-semibold text-slate-200 transition hover:bg-white/10">الرئيسية</a>
-          <a href="/admin/restaurants" className="rounded-xl px-3 py-2 text-sm font-semibold text-slate-200 transition hover:bg-white/10">المطاعم</a>
-          <a href="/admin/add-restaurant" className="rounded-xl bg-amber-400 px-3 py-2 text-sm font-bold text-slate-950 transition hover:bg-amber-300">إضافة مطعم</a>
-        </nav>
+        <AdminNavigation />
       </header>
       {children}
     </>

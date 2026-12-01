@@ -29,6 +29,14 @@ function getTelephoneHref(phoneNumber: string): string {
   return `tel:${phoneNumber.replace(/[^\d+]/g, "")}`;
 }
 
+function PhoneIcon() {
+  return (
+    <svg viewBox="0 0 24 24" className="h-4 w-4 fill-none stroke-current" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6A19.79 19.79 0 0 1 2.12 4.18 2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.12.96.36 1.9.7 2.8a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.9.34 1.84.58 2.8.7A2 2 0 0 1 22 16.92Z" />
+    </svg>
+  );
+}
+
 async function copyPageUrl(): Promise<boolean> {
   const url = window.location.href;
   try {
@@ -115,8 +123,8 @@ export default function RestaurantActions({
       onClick={() => setIsPhoneModalOpen(true)}
       className={actionClassName}
     >
-      <span aria-hidden="true">☎</span>
-      {isArabic ? "اتصل بالمطعم" : "Call restaurant"}
+      <span aria-hidden="true" className={shareIconClassName}><PhoneIcon /></span>
+      {isArabic ? "اتصل" : "Call"}
     </button>
   );
 
@@ -124,9 +132,14 @@ export default function RestaurantActions({
     <>
       <div className="grid grid-cols-3 gap-2">
         {phoneNumbers.length === 0 ? (
-          <button type="button" disabled className={unavailableActionClassName}>
-            <span aria-hidden="true">☎</span>
-            {isArabic ? "الاتصال غير متاح" : "Call unavailable"}
+          <button
+            type="button"
+            disabled
+            aria-label={isArabic ? "الاتصال غير متاح" : "Calling unavailable"}
+            className={unavailableActionClassName}
+          >
+            <span aria-hidden="true" className="text-white/35"><PhoneIcon /></span>
+            {isArabic ? "اتصل" : "Call"}
           </button>
         ) : phoneNumbers.length === 1 ? (
           <a
@@ -134,8 +147,8 @@ export default function RestaurantActions({
             onClick={() => void trackEvent(restaurantId, "call")}
             className={actionClassName}
           >
-            <span aria-hidden="true">☎</span>
-            {isArabic ? "اتصل بالمطعم" : "Call restaurant"}
+            <span aria-hidden="true" className={shareIconClassName}><PhoneIcon /></span>
+            {isArabic ? "اتصل" : "Call"}
           </a>
         ) : callButton}
         {whatsapp ? (
@@ -144,13 +157,23 @@ export default function RestaurantActions({
             onClick={() => void trackEvent(restaurantId, "whatsapp")}
             className={actionClassName}
           >
-            <span aria-hidden="true">◉</span>
-            {isArabic ? "اطلب عبر واتساب" : "Order via WhatsApp"}
+            <span aria-hidden="true" className={shareIconClassName}>
+              <svg viewBox="0 0 24 24" className="h-4 w-4 fill-none stroke-current" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M20 11.5a8.5 8.5 0 0 1-12.5 7.4L3 20l1.2-4.2A8.5 8.5 0 1 1 20 11.5Z" />
+                <path d="M8.5 8.3c.4-.4.8-.3 1-.1l1 1.9c.1.3.1.5-.1.7l-.7.7a7.8 7.8 0 0 0 2.8 2.7l.7-.7c.2-.2.5-.3.8-.1l1.9.9c.3.1.4.4.3.7-.2.8-.9 1.4-1.8 1.4-2.5 0-6.8-4.2-6.8-6.8 0-.6.3-1.1.9-1.4Z" />
+              </svg>
+            </span>
+            {isArabic ? "واتساب" : "WhatsApp"}
           </a>
         ) : (
-          <button type="button" disabled className={unavailableActionClassName}>
-            <span aria-hidden="true">◉</span>
-            {isArabic ? "واتساب غير متاح" : "WhatsApp unavailable"}
+          <button
+            type="button"
+            disabled
+            aria-label={isArabic ? "واتساب غير متاح" : "WhatsApp unavailable"}
+            className={unavailableActionClassName}
+          >
+            <span aria-hidden="true" className="text-white/35">◉</span>
+            {isArabic ? "واتساب" : "WhatsApp"}
           </button>
         )}
         <button
@@ -158,8 +181,8 @@ export default function RestaurantActions({
           onClick={shareRestaurant}
           className={actionClassName}
         >
-          <span aria-hidden="true">↗</span>
-          {isArabic ? "مشاركة المطعم" : "Share restaurant"}
+          <span aria-hidden="true" className={shareIconClassName}>↗</span>
+          {isArabic ? "مشاركة" : "Share"}
         </button>
       </div>
 
@@ -224,7 +247,10 @@ export default function RestaurantActions({
 }
 
 const actionClassName =
-  "inline-flex min-h-14 min-w-0 touch-manipulation flex-col items-center justify-center gap-1 rounded-2xl border border-white/10 bg-surface-raised px-1.5 py-2 text-center text-[11px] font-bold leading-tight text-white transition hover:border-turmeric/50 hover:bg-surface focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-turmeric sm:flex-row sm:gap-2 sm:px-3 sm:text-sm";
+  "inline-flex min-h-14 min-w-0 touch-manipulation flex-col items-center justify-center gap-1.5 rounded-xl border border-white/10 bg-white/[0.035] px-2 py-2 text-center text-xs font-semibold leading-tight text-white/85 transition hover:border-white/20 hover:bg-white/[0.075] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-turmeric sm:flex-row sm:gap-2.5 sm:px-3 sm:text-sm";
+
+const shareIconClassName =
+  "grid h-7 w-7 shrink-0 place-items-center rounded-full bg-white/[0.06] text-sm leading-none text-white/70";
 
 const unavailableActionClassName =
-  "inline-flex min-h-14 min-w-0 cursor-not-allowed flex-col items-center justify-center gap-1 rounded-2xl border border-white/5 bg-surface px-1.5 py-2 text-center text-[11px] font-semibold leading-tight text-white/45 sm:flex-row sm:gap-2 sm:px-3 sm:text-sm";
+  "inline-flex min-h-14 min-w-0 cursor-not-allowed flex-col items-center justify-center gap-1.5 rounded-xl border border-white/[0.06] bg-white/[0.02] px-2 py-2 text-center text-xs font-medium leading-tight text-white/40 sm:flex-row sm:gap-2.5 sm:px-3 sm:text-sm";

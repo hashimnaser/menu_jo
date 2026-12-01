@@ -6,6 +6,7 @@ import type { Restaurant } from "@/lib/data";
 import { calculateDistance } from "@/lib/distance";
 import { norm } from "@/lib/search";
 import type { Locale } from "@/lib/i18n";
+import { formatPriceRange, getPriceRange } from "@/lib/price-range";
 
 const RestaurantMap = dynamic(() => import("@/components/RestaurantMap"), {
   ssr: false,
@@ -70,48 +71,14 @@ export default function Explore({
   const [locationStatus, setLocationStatus] = useState<"idle" | "loading" | "error">("idle");
   const [locationMessage, setLocationMessage] = useState("");
   const [locationRequested, setLocationRequested] = useState(false);
+  const [lastVisitedSlug, setLastVisitedSlug] = useState<string | null>(null);
 
   useEffect(() => {
-    const storageKey = "menujo-home-scroll";
-    const previousScrollRestoration = window.history.scrollRestoration;
-    window.history.scrollRestoration = "manual";
-
-    const restoreHomeScroll = () => {
-      try {
-        const saved = sessionStorage.getItem(storageKey);
-        if (!saved) return;
-        const { scrollY, cardTop, cardViewportTop } = JSON.parse(saved) as {
-          scrollY?: number;
-          cardTop?: number;
-          cardViewportTop?: number;
-        };
-        if (typeof scrollY !== "number") return;
-
-        const target =
-          typeof cardTop === "number" && typeof cardViewportTop === "number"
-            ? cardTop - cardViewportTop
-            : scrollY;
-
-        const restore = () => window.scrollTo({ top: target, behavior: "auto" });
-        window.requestAnimationFrame(restore);
-        const restoreTimer = window.setInterval(restore, 100);
-        window.setTimeout(() => {
-          window.clearInterval(restoreTimer);
-          sessionStorage.removeItem(storageKey);
-        }, 2500);
-      } catch {
-        sessionStorage.removeItem(storageKey);
-      }
-    };
-
-    restoreHomeScroll();
-    window.addEventListener("popstate", restoreHomeScroll);
-    window.addEventListener("menujo:restore-home-scroll", restoreHomeScroll);
-    return () => {
-      window.removeEventListener("popstate", restoreHomeScroll);
-      window.removeEventListener("menujo:restore-home-scroll", restoreHomeScroll);
-      window.history.scrollRestoration = previousScrollRestoration;
-    };
+    try {
+      setLastVisitedSlug(localStorage.getItem("menujo-last-visited-restaurant"));
+    } catch {
+      setLastVisitedSlug(null);
+    }
   }, []);
 
   const searchableRestaurants = useMemo(
@@ -155,8 +122,14 @@ export default function Explore({
       });
     }
 
+    const lastVisitedIndex = withDistances.findIndex(({ restaurant }) => restaurant.slug === lastVisitedSlug);
+    if (lastVisitedIndex > 0) {
+      const [lastVisited] = withDistances.splice(lastVisitedIndex, 1);
+      withDistances.unshift(lastVisited);
+    }
+
     return withDistances;
-  }, [q, browseCategory, searchableRestaurants, userLocation]);
+  }, [q, browseCategory, searchableRestaurants, userLocation, lastVisitedSlug]);
   const nearestRestaurantSlug = userLocation
     ? list.find(({ distance }) => distance !== null)?.restaurant.slug
     : undefined;
@@ -320,32 +293,25 @@ export default function Explore({
         <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {list.map(({ restaurant: r, distance }) => {
             const itemCount = r.categories.reduce((total, category) => total + category.items.length, 0);
+            const priceRange = getPriceRange(r.categories, r.priceRangeMin, r.priceRangeMax);
 
             return (
               <li key={r.slug} className="flex flex-col">
                 <Link
                   href={`/${encodeURIComponent(r.slug)}`}
-                  onClick={(event) => {
-                    try {
-                      window.history.scrollRestoration = "manual";
-                      const cardRect = event.currentTarget.getBoundingClientRect();
-                      sessionStorage.setItem(
-                        "menujo-home-scroll",
-                        JSON.stringify({
-                          scrollY: window.scrollY,
-                          cardTop: cardRect.top + window.scrollY,
-                          cardViewportTop: cardRect.top,
-                          href: `/${encodeURIComponent(r.slug)}`,
-                        }),
-                      );
-                    } catch {
-                      // Storage can be unavailable in restricted browser contexts.
-                    }
-                  }}
                   className="restaurant-card group flex h-full touch-manipulation flex-col overflow-hidden rounded-3xl border border-white/10 bg-slate-900/80 shadow-sm shadow-black/20 transition duration-200 active:scale-[0.99] hover:-translate-y-0.5 hover:border-turmeric/30 hover:shadow-xl hover:shadow-black/30"
                 >
-                  <span className="restaurant-art relative block h-32 shrink-0 overflow-hidden">
+                  <span className="restaurant-art relative block aspect-[2/1] shrink-0 overflow-hidden">
                     {r.coverImage && <img src={r.coverImage} alt="" loading="lazy" className="absolute inset-0 h-full w-full object-cover" />}
+                    {r.slug === lastVisitedSlug && (
+                      <span className="absolute start-3 top-3 z-10 inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-slate-950/80 px-3 py-1.5 text-xs font-semibold text-white shadow-sm backdrop-blur">
+                        <svg aria-hidden="true" viewBox="0 0 20 20" className="h-3.5 w-3.5 fill-none stroke-current" strokeWidth="1.7">
+                          <path d="M10 5v5l3 2" strokeLinecap="round" strokeLinejoin="round" />
+                          <circle cx="10" cy="10" r="7.5" />
+                        </svg>
+                        {locale === "ar" ? "آخر مطعم زرته" : "Last visited"}
+                      </span>
+                    )}
                   </span>
                   <span className="flex flex-1 flex-col p-4 sm:p-5">
                     <span className="flex items-center justify-between gap-3">
@@ -375,6 +341,15 @@ export default function Explore({
                       </span>
                       <span className="shrink-0 rounded-full bg-white/[0.06] px-2.5 py-1 text-xs">{locale === "ar" ? `${itemCount} أصناف` : `${itemCount} items`}</span>
                     </span>
+                    {priceRange && (
+                      <span
+                        className="mt-3 inline-flex max-w-full self-start whitespace-nowrap rounded-full border border-turmeric/25 bg-turmeric/10 px-2.5 py-1 text-xs font-bold tabular-nums text-turmeric"
+                        dir="ltr"
+                        aria-label={locale === "ar" ? `نطاق أسعار الوجبات الفردية ${formatPriceRange(priceRange, locale)}` : `Individual meal price range ${formatPriceRange(priceRange, locale)}`}
+                      >
+                        {formatPriceRange(priceRange, locale)}
+                      </span>
+                    )}
                     {userLocation && (
                       <span className="mt-3 flex items-center justify-between gap-2 rounded-xl bg-white/[0.05] px-3 py-2.5 text-sm">
                         <span className="flex items-center gap-2 font-medium text-slate-300">
