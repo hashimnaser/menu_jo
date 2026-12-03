@@ -39,6 +39,8 @@ export type Restaurant = {
   cityEn?: string | null;
   averageRating?: number;
   reviewCount?: number;
+  workingHours?: unknown;
+  isOpenNow?: boolean | null;
   priceRangeMin?: number | null;
   priceRangeMax?: number | null;
   latitude?: number | null;
@@ -48,6 +50,7 @@ export type Restaurant = {
   areaEn?: string | null;
   branches?: Branch[];
   serviceTypes?: string[];
+  restaurantCategories?: string[];
   instagramUrl?: string | null;
   facebookUrl?: string | null;
   tiktokUrl?: string | null;

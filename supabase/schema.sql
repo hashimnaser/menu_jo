@@ -19,6 +19,8 @@ create table if not exists public.restaurants (
   whatsapp text,
   cuisine text,
   cuisine_en text,
+  restaurant_categories text[] not null default '{}',
+  restaurant_categories_en text[] not null default '{}',
   price_level smallint check (price_level between 1 and 3),
   price_range_min numeric(10, 2),
   price_range_max numeric(10, 2),
@@ -45,6 +47,9 @@ alter table public.restaurants
   add column if not exists cuisine text;
 alter table public.restaurants
   add column if not exists cuisine_en text;
+alter table public.restaurants
+  add column if not exists restaurant_categories text[] not null default '{}',
+  add column if not exists restaurant_categories_en text[] not null default '{}';
 alter table public.restaurants
   add column if not exists price_level smallint check (price_level between 1 and 3);
 alter table public.restaurants

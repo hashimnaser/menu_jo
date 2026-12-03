@@ -88,3 +88,6 @@ npm run dev     # http://localhost:3000
     to allow an optional manual JOD minimum and maximum on each restaurant.
     Leave both fields empty in the admin editor to calculate the range from
     available menu items automatically.
+11. For an existing project, run
+    [`supabase/restaurant_categories.sql`](./supabase/restaurant_categories.sql)
+    to enable custom Arabic and English restaurant categories in the admin editor.

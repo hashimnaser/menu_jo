@@ -9,6 +9,9 @@ import RestaurantMenu from "@/components/RestaurantMenu";
 import RestaurantActions from "@/components/RestaurantActions";
 import { getLocale, localizedValue, type Locale } from "@/lib/i18n";
 import { formatPriceRange, getPriceRange } from "@/lib/price-range";
+import { getOpeningStatus, hasWorkingHours } from "@/lib/opening-hours";
+import RestaurantScrollReset from "./RestaurantScrollReset";
+import RestaurantOpeningStatus from "./RestaurantOpeningStatus";
 
 type Props = { params: { slug: string } };
 
@@ -19,6 +22,8 @@ const serviceLabels: Record<string, { ar: string; en: string }> = {
   takeaway: { ar: "تيك أوي", en: "Takeaway" },
   delivery: { ar: "توصيل", en: "Delivery" },
 };
+const restaurantTagClass =
+  "inline-flex rounded-full border border-white/10 bg-white/[0.035] px-3 py-1.5 text-xs font-medium text-white/70";
 
 function isSafeSocialUrl(value: string | null | undefined, domain: string) {
   if (!value) return false;
@@ -37,7 +42,7 @@ async function getRestaurant(slug: string, locale: Locale = "ar"): Promise<Resta
     supabase
       .from("restaurants")
       .select(
-        "id,name,name_ar,name_en,slug,description,description_en,logo,logo_url,cover_image,cover_url,rating,location,location_en,phone,whatsapp,cuisine,cuisine_en,price_range_min,price_range_max,created_at,categories(id,name,name_en,sort_order,restaurant_id,created_at,items(id,name_ar,name_en,description_ar,description_en,price,image_url,meal_type,is_available,category_id,created_at)),branches(id,branch_name_ar,branch_name_en,address_ar,address_en,latitude,longitude,google_maps_url,phone,whatsapp,working_hours,is_open,area_id,areas(id,name_ar,name_en,slug,city_id,cities(id,name_ar,name_en,slug)))",
+        "id,name,name_ar,name_en,slug,description,description_en,logo,logo_url,cover_image,cover_url,rating,location,location_en,phone,whatsapp,cuisine,cuisine_en,restaurant_categories,restaurant_categories_en,working_hours,is_open_now,price_range_min,price_range_max,created_at,categories(id,name,name_en,sort_order,restaurant_id,created_at,items(id,name_ar,name_en,description_ar,description_en,price,image_url,meal_type,is_available,category_id,created_at)),branches(id,branch_name_ar,branch_name_en,address_ar,address_en,latitude,longitude,google_maps_url,phone,whatsapp,working_hours,is_open,area_id,areas(id,name_ar,name_en,slug,city_id,cities(id,name_ar,name_en,slug)))",
       )
       .order("sort_order", { referencedTable: "categories", ascending: true })
       .eq("slug", slug)
@@ -89,6 +94,8 @@ async function getRestaurant(slug: string, locale: Locale = "ar"): Promise<Resta
       ? [data.branches]
       : [];
   const primaryBranch = branchRows[0];
+  const branchHasWorkingHours = hasWorkingHours(primaryBranch?.working_hours);
+  const workingHours = branchHasWorkingHours ? primaryBranch?.working_hours : data.working_hours;
   const area = primaryBranch?.areas;
   const city = area?.cities;
   const phoneSource = primaryBranch?.phone ?? data.phone ?? "";
@@ -137,12 +144,17 @@ async function getRestaurant(slug: string, locale: Locale = "ar"): Promise<Resta
       ? [localizedValue(locale, data.cuisine, data.cuisine_en)]
       : data.categories.map((category) => localizedValue(locale, category.name, category.name_en)),
     cuisineEn: data.cuisine ? [data.cuisine_en] : data.categories.map((category) => category.name_en),
+    restaurantCategories: (data.restaurant_categories ?? []).map((category: string, index: number) =>
+      locale === "en" ? data.restaurant_categories_en?.[index] || category : category,
+    ),
     phoneNumbers,
     whatsapp: (primaryBranch?.whatsapp ?? data.whatsapp ?? phoneNumbers[0])?.replace(/\D/g, ""),
     priceRangeMin: data.price_range_min,
     priceRangeMax: data.price_range_max,
     averageRating,
     reviewCount,
+    workingHours,
+    isOpenNow: primaryBranch?.is_open ?? data.is_open_now ?? null,
     serviceTypes: enhancementsResult.data?.service_types ?? [],
     instagramUrl: enhancementsResult.data?.instagram_url ?? null,
     facebookUrl: enhancementsResult.data?.facebook_url ?? null,
@@ -222,6 +234,11 @@ export default async function MenuPage({ params }: Props) {
     },
   };
   const mapUrl = getRestaurantMapUrl(r);
+  const openingStatus = getOpeningStatus(r.workingHours, r.isOpenNow);
+  const restaurantCategories = r.restaurantCategories?.length
+    ? r.restaurantCategories
+    : r.cuisine.flatMap((category) => category.split(/[،,]/).map((tag) => tag.trim()).filter(Boolean));
+  const serviceTypes = r.serviceTypes ?? [];
   const socialLinks = [
     { href: r.instagramUrl, domain: "instagram.com", label: "Instagram", icon: "ig" },
     { href: r.facebookUrl, domain: "facebook.com", label: "Facebook", icon: "f" },
@@ -232,6 +249,7 @@ export default async function MenuPage({ params }: Props) {
 
   return (
     <main className="min-h-screen px-5 pb-16">
+      <RestaurantScrollReset slug={params.slug} />
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }} />
 
       <div className="mx-auto max-w-4xl">
@@ -244,19 +262,13 @@ export default async function MenuPage({ params }: Props) {
             )}
           </div>
           <div className="p-4 sm:p-6">
-            <RestaurantActions
-              restaurantId={r.id}
-              restaurantName={r.name}
-              phoneNumbers={r.phoneNumbers ?? []}
-              whatsapp={r.whatsapp}
-              locale={locale}
-            />
-            <div className="mt-5 flex flex-wrap items-center gap-4">
+            <div className="flex flex-wrap items-center gap-4">
               <div>
                 <h1 className="text-2xl font-bold tracking-tight text-white sm:text-3xl">{r.name}</h1>
-                <div className="mt-2 flex flex-wrap items-center gap-2">
-                  <span
-                    className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-turmeric/20 bg-turmeric/[0.07] px-3 py-1 text-sm font-semibold text-white/90"
+                <div className="mt-2 flex items-center gap-2">
+                  {r.reviewCount ? (
+                    <span
+                    className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-turmeric/20 bg-turmeric/[0.07] px-3 py-1 text-sm font-semibold text-white/90"
                     dir="ltr"
                     aria-label={
                       r.reviewCount
@@ -271,15 +283,19 @@ export default async function MenuPage({ params }: Props) {
                     <span aria-hidden="true" className="text-turmeric">★</span>
                     <span className="tabular-nums">{r.reviewCount ? r.averageRating?.toFixed(1) : "—"}</span>
                     <span className="text-xs font-medium text-white/50">({r.reviewCount ?? 0})</span>
-                  </span>
-                  {r.cuisine.length > 0 && (
-                    <span className="inline-flex max-w-full rounded-full border border-white/10 bg-slate-900/40 px-3 py-1.5 text-sm text-white/75">
-                      {r.cuisine.join(" · ")}
+                    </span>
+                  ) : (
+                    <span
+                      className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-emerald-200/10 bg-emerald-300/[0.04] px-3 py-1 text-xs font-medium text-emerald-100/75"
+                      aria-label={locale === "ar" ? "مطعم جديد على MenuJo، لا توجد تقييمات بعد" : "New on MenuJo, not rated yet"}
+                    >
+                      <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-emerald-300/70" />
+                      {locale === "ar" ? "جديد" : "New"}
                     </span>
                   )}
                   {formattedPriceRange && (
                     <span
-                      className="inline-flex max-w-full whitespace-nowrap rounded-full border border-turmeric/25 bg-turmeric/10 px-2.5 py-1 text-xs font-bold tabular-nums text-turmeric sm:px-3 sm:py-1.5 sm:text-sm"
+                      className="inline-flex shrink-0 whitespace-nowrap rounded-full border border-turmeric/25 bg-turmeric/10 px-2.5 py-1 text-xs font-bold tabular-nums text-turmeric sm:px-3 sm:py-1.5 sm:text-sm"
                       dir="ltr"
                       aria-label={locale === "ar" ? `نطاق أسعار الوجبات الفردية ${formattedPriceRange}` : `Individual meal price range ${formattedPriceRange}`}
                     >
@@ -293,6 +309,15 @@ export default async function MenuPage({ params }: Props) {
               <p className="mt-3 line-clamp-2 max-w-2xl text-sm leading-6 text-white/75 sm:text-base">
                 {r.tagline}
               </p>
+            )}
+            {restaurantCategories.length > 0 && (
+              <div role="group" className="mt-4 flex flex-wrap gap-2" aria-label={locale === "ar" ? "تصنيفات المطعم" : "Restaurant categories"}>
+                {restaurantCategories.map((category, index) => (
+                  <span key={`${category}-${index}`} className={restaurantTagClass}>
+                    {category}
+                  </span>
+                ))}
+              </div>
             )}
             <div className="mt-4">
               {mapUrl ? (
@@ -318,19 +343,62 @@ export default async function MenuPage({ params }: Props) {
                 </p>
               )}
             </div>
-            {r.serviceTypes && r.serviceTypes.length > 0 && (
-              <div className="mt-4 flex flex-wrap gap-2" aria-label={locale === "ar" ? "أنواع الخدمة" : "Service options"}>
-                {r.serviceTypes.map((service) => {
+            <RestaurantOpeningStatus
+              workingHours={r.workingHours}
+              fallbackIsOpen={r.isOpenNow ?? null}
+              initialStatus={openingStatus}
+              locale={locale}
+            />
+            {serviceTypes.length > 0 && (
+              <div
+                role="group"
+                className="mt-4 flex flex-wrap items-center gap-y-1 text-xs text-white/55"
+                aria-label={locale === "ar" ? "خيارات الخدمة" : "Service options"}
+              >
+                {serviceTypes.map((service, index) => {
                   const label = serviceLabels[service];
                   if (!label) return null;
                   return (
-                    <span key={service} className="rounded-full border border-white/10 bg-slate-900/50 px-3 py-1.5 text-xs font-medium text-white/75">
-                      {locale === "ar" ? label.ar : label.en}
+                    <span key={service} className="inline-flex items-center">
+                      <span className="inline-flex items-center gap-1.5">
+                        <svg aria-hidden="true" viewBox="0 0 20 20" className="h-3.5 w-3.5 shrink-0 fill-none stroke-current" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
+                          {service === "dine_in" ? (
+                            <>
+                              <circle cx="10" cy="10" r="6" />
+                              <circle cx="10" cy="10" r="2.5" />
+                            </>
+                          ) : service === "takeaway" ? (
+                            <>
+                              <path d="M5 7h10l1 10H4L5 7Z" />
+                              <path d="M7 7V5a3 3 0 0 1 6 0v2" />
+                            </>
+                          ) : (
+                            <>
+                              <circle cx="5" cy="14" r="2" />
+                              <circle cx="15" cy="14" r="2" />
+                              <path d="M7 14h5l2-5h-3l1 3H8L6 9H3" />
+                            </>
+                          )}
+                        </svg>
+                        {locale === "ar" ? label.ar : label.en}
+                      </span>
+                      {index < serviceTypes.length - 1 && (
+                        <span aria-hidden="true" className="mx-2 text-white/20">·</span>
+                      )}
                     </span>
                   );
                 })}
               </div>
             )}
+            <div className="mt-5">
+              <RestaurantActions
+                restaurantId={r.id}
+                restaurantName={r.name}
+                phoneNumbers={r.phoneNumbers ?? []}
+                whatsapp={r.whatsapp}
+                locale={locale}
+              />
+            </div>
             {socialLinks.length > 0 && (
               <nav className="mt-4 flex items-center gap-2" aria-label={locale === "ar" ? "حسابات التواصل الاجتماعي" : "Social media"}>
                 {socialLinks.map((social) => (

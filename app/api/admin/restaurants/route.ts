@@ -44,6 +44,8 @@ type RestaurantInput = {
   slug: string;
   cuisine: string;
   cuisineEn: string;
+  restaurantCategories: string[];
+  restaurantCategoriesEn: string[];
   location: string;
   locationEn: string;
   latitude?: number | null;
@@ -129,6 +131,18 @@ function isValidCoordinates(latitude: unknown, longitude: unknown) {
     Math.abs(longitude) <= 180;
 }
 
+function isValidRestaurantCategories(value: unknown): value is string[] {
+  if (
+    !Array.isArray(value) ||
+    value.length > 12 ||
+    !value.every((category) =>
+      typeof category === "string" && category.trim().length > 0 && category.trim().length <= 40,
+    )
+  ) return false;
+
+  return new Set(value.map((category) => category.trim().toLocaleLowerCase())).size === value.length;
+}
+
 function isValidInput(value: unknown): value is RestaurantInput {
   if (!isRecord(value)) return false;
   const requiredStrings = [
@@ -174,6 +188,9 @@ function isValidInput(value: unknown): value is RestaurantInput {
     !Array.isArray(input.serviceTypes) ||
     input.serviceTypes.length === 0 ||
     !input.serviceTypes.every((service) => ["dine_in", "takeaway", "delivery"].includes(String(service))) ||
+    !isValidRestaurantCategories(input.restaurantCategories) ||
+    !isValidRestaurantCategories(input.restaurantCategoriesEn) ||
+    (input.restaurantCategoriesEn.length > 0 && input.restaurantCategoriesEn.length !== input.restaurantCategories.length) ||
     !isSocialUrl(input.instagramUrl as string, "instagram.com") ||
     !isSocialUrl(input.facebookUrl as string, "facebook.com") ||
     !isSocialUrl(input.tiktokUrl as string, "tiktok.com")
@@ -290,7 +307,7 @@ export async function GET(request: NextRequest) {
     const [{ data: restaurant, error }, enhancementsResult] = await Promise.all([
       supabase
       .from("restaurants")
-      .select("id,name,name_ar,name_en,slug,description,logo,logo_url,cover_image,cover_url,cuisine,cuisine_en,location,location_en,latitude,longitude,google_maps_url,price_range_min,price_range_max,phone,whatsapp,working_hours,is_open_now,categories(id,name,name_en,sort_order,items(id,name_ar,name_en,description_ar,description_en,price,image_url,tags,meal_type,is_available)),branches(id,area_id,branch_name_ar,branch_name_en,address_ar,address_en,google_maps_url,latitude,longitude,phone,whatsapp,working_hours,is_open,areas(id,city_id,name_ar,name_en,slug))")
+      .select("id,name,name_ar,name_en,slug,description,logo,logo_url,cover_image,cover_url,cuisine,cuisine_en,restaurant_categories,restaurant_categories_en,location,location_en,latitude,longitude,google_maps_url,price_range_min,price_range_max,phone,whatsapp,working_hours,is_open_now,categories(id,name,name_en,sort_order,items(id,name_ar,name_en,description_ar,description_en,price,image_url,tags,meal_type,is_available)),branches(id,area_id,branch_name_ar,branch_name_en,address_ar,address_en,google_maps_url,latitude,longitude,phone,whatsapp,working_hours,is_open,areas(id,city_id,name_ar,name_en,slug))")
       .eq("id", restaurantId)
       .maybeSingle(),
       supabase.from("restaurants")
@@ -417,6 +434,8 @@ async function createRestaurant(request: NextRequest) {
       cover_url: body.coverImage.trim() || null,
       cuisine: body.cuisine.trim() || null,
       cuisine_en: body.cuisineEn.trim() || null,
+      restaurant_categories: body.restaurantCategories.map((category) => category.trim()),
+      restaurant_categories_en: body.restaurantCategoriesEn.map((category) => category.trim()),
       location: body.location.trim() || null,
       location_en: body.locationEn.trim() || null,
       latitude: body.latitude ?? null,
@@ -630,6 +649,8 @@ async function updateRestaurant(body: RestaurantInput, supabase: ReturnType<type
         cover_url: body.coverImage.trim() || null,
         cuisine: body.cuisine.trim() || null,
         cuisine_en: body.cuisineEn.trim() || null,
+        restaurant_categories: body.restaurantCategories.map((category) => category.trim()),
+        restaurant_categories_en: body.restaurantCategoriesEn.map((category) => category.trim()),
         location: body.location.trim() || null,
         location_en: body.locationEn.trim() || null,
         latitude: body.latitude ?? null,

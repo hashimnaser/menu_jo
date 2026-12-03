@@ -32,6 +32,8 @@ export type Database = {
           whatsapp: string | null;
           cuisine: string | null;
           cuisine_en: string | null;
+          restaurant_categories: string[];
+          restaurant_categories_en: string[];
           price_level: number | null;
           price_range_min: number | null;
           price_range_max: number | null;
@@ -65,6 +67,8 @@ export type Database = {
           whatsapp?: string | null;
           cuisine?: string | null;
           cuisine_en?: string | null;
+          restaurant_categories?: string[];
+          restaurant_categories_en?: string[];
           price_level?: number | null;
           price_range_min?: number | null;
           price_range_max?: number | null;
@@ -98,6 +102,8 @@ export type Database = {
           whatsapp?: string | null;
           cuisine?: string | null;
           cuisine_en?: string | null;
+          restaurant_categories?: string[];
+          restaurant_categories_en?: string[];
           price_level?: number | null;
           price_range_min?: number | null;
           price_range_max?: number | null;

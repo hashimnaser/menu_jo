@@ -142,7 +142,7 @@ export default function RestaurantEditor({
   });
   const [branches, setBranches] = useState<AdminBranch[]>([blankBranch()]);
   const [form, setForm] = useState({
-    name: "", nameEn: "", slug: "", cuisine: "", cuisineEn: "", location: "", locationEn: "",
+    name: "", nameEn: "", slug: "", cuisine: "", cuisineEn: "", restaurantCategories: "", restaurantCategoriesEn: "", location: "", locationEn: "",
     latitude: "", longitude: "", googleMapsUrl: "",
     description: "", priceRangeMin: "", priceRangeMax: "", coverImage: "", logo: "", whatsapp: "",
     instagramUrl: "", facebookUrl: "", tiktokUrl: "",
@@ -200,6 +200,8 @@ export default function RestaurantEditor({
             slug: string;
             cuisine: string | null;
             cuisine_en: string | null;
+            restaurant_categories: string[] | null;
+            restaurant_categories_en: string[] | null;
             location: string | null;
             location_en: string | null;
             latitude: number | null;
@@ -262,6 +264,8 @@ export default function RestaurantEditor({
           slug: restaurant.slug,
           cuisine: restaurant.cuisine ?? "",
           cuisineEn: restaurant.cuisine_en ?? "",
+          restaurantCategories: (restaurant.restaurant_categories ?? []).join("، "),
+          restaurantCategoriesEn: (restaurant.restaurant_categories_en ?? []).join(", "),
           location: restaurant.location ?? "",
           locationEn: restaurant.location_en ?? "",
           latitude: restaurant.latitude == null ? "" : String(restaurant.latitude),
@@ -520,6 +524,8 @@ export default function RestaurantEditor({
       ...form,
       priceRangeMin,
       priceRangeMax,
+      restaurantCategories: form.restaurantCategories.split(/[،,]/).map((category) => category.trim()).filter(Boolean),
+      restaurantCategoriesEn: form.restaurantCategoriesEn.split(/[،,]/).map((category) => category.trim()).filter(Boolean),
       serviceTypes,
       latitude,
       longitude,
@@ -679,6 +685,9 @@ export default function RestaurantEditor({
             />
             <Field label="التصنيف / المطبخ بالعربي" value={form.cuisine} onChange={(v) => update("cuisine", v)} required />
             <Field label="التصنيف / المطبخ بالإنجليزي" value={form.cuisineEn} onChange={(v) => update("cuisineEn", v)} language="en" />
+            <Field label="تصنيفات المطعم بالعربي" value={form.restaurantCategories} onChange={(v) => update("restaurantCategories", v)} placeholder="مثال: شاورما، سناكات، أرز" />
+            <Field label="تصنيفات المطعم بالإنجليزي" value={form.restaurantCategoriesEn} onChange={(v) => update("restaurantCategoriesEn", v)} language="en" placeholder="Shawarma, Snacks, Rice" />
+            <p className="text-xs leading-6 text-slate-400 sm:col-span-2">افصل التصنيفات بفاصلة، وأدخل ترجمتها بالإنجليزية بالترتيب نفسه. إذا تركت الإنجليزية فارغة سيظهر الاسم العربي للجميع.</p>
             <Field label="المنطقة / العنوان بالعربي" value={form.location} onChange={(v) => update("location", v)} required />
             <Field label="العنوان بالإنجليزي" value={form.locationEn} onChange={(v) => update("locationEn", v)} language="en" />
             <Field label="رابط الموقع على خرائط Google" value={form.googleMapsUrl} onChange={(v) => update("googleMapsUrl", v)} type="url" dir="ltr" language="en" placeholder="https://maps.google.com/..." />
