@@ -26,8 +26,25 @@ create table if not exists public.restaurants (
   price_range_max numeric(10, 2),
   working_hours jsonb not null default '{}'::jsonb,
   is_open_now boolean not null default true,
-  created_at timestamptz not null default now()
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
 );
+
+alter table public.restaurants
+  add column if not exists updated_at timestamptz not null default now();
+create or replace function public.set_restaurant_updated_at()
+returns trigger
+language plpgsql
+as $$
+begin
+  new.updated_at = now();
+  return new;
+end;
+$$;
+drop trigger if exists restaurants_set_updated_at on public.restaurants;
+create trigger restaurants_set_updated_at
+before update on public.restaurants
+for each row execute function public.set_restaurant_updated_at();
 
 alter table public.restaurants
   add column if not exists latitude numeric(9, 6) check (latitude between -90 and 90);

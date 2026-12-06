@@ -13,7 +13,10 @@ npm run dev     # http://localhost:3000
    ```env
    NEXT_PUBLIC_SUPABASE_URL=https://your-project.supabase.co
    NEXT_PUBLIC_SUPABASE_ANON_KEY=your-anon-key
+   NEXT_PUBLIC_SITE_URL=https://your-production-domain.example
    ```
+   `NEXT_PUBLIC_SITE_URL` is optional when using `https://menu-jo.vercel.app`; set
+   it to the production origin when the site uses a different domain.
 
 2. Run [`supabase/schema.sql`](./supabase/schema.sql) and then
    [`supabase/seed.sql`](./supabase/seed.sql) in the Supabase SQL Editor.
@@ -91,3 +94,6 @@ npm run dev     # http://localhost:3000
 11. For an existing project, run
     [`supabase/restaurant_categories.sql`](./supabase/restaurant_categories.sql)
     to enable custom Arabic and English restaurant categories in the admin editor.
+12. For an existing project, run
+    [`supabase/restaurant_seo_timestamps.sql`](./supabase/restaurant_seo_timestamps.sql)
+    to maintain restaurant update timestamps used by the sitemap.

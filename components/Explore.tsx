@@ -1,12 +1,15 @@
 "use client";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import dynamic from "next/dynamic";
 import type { Restaurant } from "@/lib/data";
 import { calculateDistance } from "@/lib/distance";
 import { norm } from "@/lib/search";
+import { restaurantCategories, type RestaurantCategoryId } from "@/lib/restaurant-categories";
 import type { Locale } from "@/lib/i18n";
 import { formatPriceRange, getPriceRange } from "@/lib/price-range";
+import { getOpeningStatus, hasWorkingHours } from "@/lib/opening-hours";
+import RestaurantOpeningStatus from "@/components/RestaurantOpeningStatus";
 
 const RestaurantMap = dynamic(() => import("@/components/RestaurantMap"), {
   ssr: false,
@@ -14,45 +17,6 @@ const RestaurantMap = dynamic(() => import("@/components/RestaurantMap"), {
     <div className="h-[380px] animate-pulse rounded-3xl bg-surface sm:h-[460px]" />
   ),
 });
-
-const browseCategories = [
-  {
-    id: "fast-food",
-    ar: "وجبات سريعة",
-    en: "Fast food",
-    keywords: ["شاورما", "سندويش", "ساندويش", "برغر", "برجر", "بروستد", "زنجر", "shawarma", "sandwich", "burger", "broasted", "zinger"],
-  },
-  {
-    id: "grills-arabic",
-    ar: "مشاوي وأكلات عربية",
-    en: "Grills & Arabic",
-    keywords: ["مشاوي", "مشوي", "كباب", "شيش", "منسف", "مقلوبة", "كبسة", "مندي", "مظبي", "grill", "kebab", "mansaf", "maqluba", "kabsa", "mandi"],
-  },
-  {
-    id: "pizza-pastries",
-    ar: "بيتزا ومعجنات",
-    en: "Pizza & pastries",
-    keywords: ["بيتزا", "معجنات", "فطائر", "مناقيش", "pizza", "pastries", "pies", "manakish"],
-  },
-  {
-    id: "main-dishes",
-    ar: "أطباق رئيسية",
-    en: "Main dishes",
-    keywords: ["طبق رئيسي", "وجبات", "وجبة", "دجاج", "لحوم", "سمك", "مأكولات بحرية", "باستا", "أرز", "main dish", "meals", "chicken", "meat", "fish", "seafood", "pasta", "rice"],
-  },
-  {
-    id: "starters-salads",
-    ar: "مقبلات وسلطات",
-    en: "Starters & salads",
-    keywords: ["مقبلات", "سلطة", "سلطات", "حمص", "متبل", "بطاطا", "appetizer", "starter", "salad", "hummus", "fries"],
-  },
-  {
-    id: "sweets-drinks",
-    ar: "حلويات ومشروبات",
-    en: "Sweets & drinks",
-    keywords: ["حلويات", "حلو", "كنافة", "كيك", "مشروبات", "عصير", "قهوة", "شاي", "dessert", "sweets", "kunafa", "cake", "drinks", "juice", "coffee", "tea"],
-  },
-] as const;
 
 export default function Explore({
   restaurants,
@@ -64,7 +28,7 @@ export default function Explore({
   locale: Locale;
 }) {
   const [q, setQ] = useState("");
-  const [browseCategory, setBrowseCategory] = useState<string | null>(null);
+  const [browseCategory, setBrowseCategory] = useState<RestaurantCategoryId | null>(null);
   const browseDragStart = useRef<{ x: number; scrollLeft: number; pointerId: number; moved: boolean } | null>(null);
   const suppressBrowseClick = useRef(false);
   const [userLocation, setUserLocation] = useState<{ latitude: number; longitude: number } | null>(null);
@@ -91,6 +55,7 @@ export default function Explore({
           restaurant.tagline,
           restaurant.taglineEn,
           restaurant.city,
+          ...(restaurant.restaurantCategories ?? []),
           ...restaurant.cuisine,
           ...(restaurant.cuisineEn ?? []),
           ...restaurant.categories.flatMap((category) => [
@@ -106,7 +71,8 @@ export default function Explore({
   const list = useMemo(() => {
     const n = norm(q);
     const filtered = searchableRestaurants.filter(({ restaurant, searchText }) =>
-      (!browseCategory || matchesBrowseCategory(browseCategory, searchText)) && (!n || searchText.includes(n)),
+      (!browseCategory || restaurant.restaurantCategoryIds?.includes(browseCategory)) &&
+      (!n || searchText.includes(n)),
     );
 
     const withDistances = filtered.map(({ restaurant }) => ({
@@ -133,8 +99,12 @@ export default function Explore({
   const nearestRestaurantSlug = userLocation
     ? list.find(({ distance }) => distance !== null)?.restaurant.slug
     : undefined;
+  const mapRestaurants = useMemo(
+    () => list.map(({ restaurant }) => restaurant),
+    [list],
+  );
 
-  const requestLocation = () => {
+  const requestLocation = useCallback(() => {
     setLocationRequested(true);
     if (!navigator.geolocation) {
       setUserLocation(null);
@@ -169,7 +139,7 @@ export default function Explore({
       },
       { enableHighAccuracy: true, timeout: 10000, maximumAge: 300000 },
     );
-  };
+  }, [locale]);
 
   return (
     <section>
@@ -240,7 +210,7 @@ export default function Explore({
             suppressBrowseClick.current = false;
           }}
         >
-          {[null, ...browseCategories.map((category) => category.id)].map((categoryId) => (
+          {[null, ...restaurantCategories.map((category) => category.id)].map((categoryId) => (
             <button
               key={categoryId ?? "all"}
               onClick={() => setBrowseCategory(categoryId)}
@@ -251,7 +221,7 @@ export default function Explore({
             >
               {categoryId === null
                 ? locale === "ar" ? "الكل" : "All"
-                : browseCategories.find((category) => category.id === categoryId)?.[locale === "ar" ? "ar" : "en"]}
+                : restaurantCategories.find((category) => category.id === categoryId)?.[locale === "ar" ? "ar" : "en"]}
             </button>
           ))}
         </div>
@@ -332,6 +302,23 @@ export default function Explore({
                       <span aria-hidden="true" className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-white/[0.06] text-slate-300 transition group-hover:bg-turmeric group-hover:text-slate-950">{locale === "ar" ? "←" : "→"}</span>
                     </span>
                     <span className="mt-3 line-clamp-2 min-h-12 text-sm leading-6 text-slate-300">{r.tagline}</span>
+                    {(r.isOpenNow !== null && r.isOpenNow !== undefined || hasWorkingHours(r.workingHours)) && (
+                      <RestaurantOpeningStatus
+                        workingHours={r.workingHours}
+                        fallbackIsOpen={r.isOpenNow ?? null}
+                        initialStatus={getOpeningStatus(r.workingHours, r.isOpenNow)}
+                        locale={locale}
+                      />
+                    )}
+                    {r.restaurantCategories && r.restaurantCategories.length > 0 && (
+                      <span className="mt-3 flex flex-wrap gap-1.5">
+                        {r.restaurantCategories.map((category) => (
+                          <span key={category} className="rounded-full border border-white/10 bg-white/[0.04] px-2.5 py-1 text-xs text-slate-300">
+                            {category}
+                          </span>
+                        ))}
+                      </span>
+                    )}
                     <span className="mt-4 flex items-center justify-between gap-3 border-t border-white/[0.08] pt-3 text-sm text-slate-400">
                       <span className="flex min-w-0 items-center gap-1.5">
                         <svg aria-hidden="true" viewBox="0 0 20 20" className="h-4 w-4 fill-current text-sumac">
@@ -382,7 +369,13 @@ export default function Explore({
           <h3 className="font-bold">{locale === "ar" ? "المطاعم على الخريطة" : "Restaurants on the map"}</h3>
         </div>
         <div className="overflow-hidden rounded-3xl border border-ink/10 shadow-lg shadow-black/20">
-          <RestaurantMap restaurants={list.map(({ restaurant }) => restaurant)} locale={locale} />
+          <RestaurantMap
+            restaurants={mapRestaurants}
+            locale={locale}
+            userLocation={userLocation}
+            locationLoading={locationStatus === "loading"}
+            onRequestLocation={requestLocation}
+          />
         </div>
         {list.length > 0 && list.every(({ restaurant }) =>
           typeof restaurant.latitude !== "number" ||
@@ -399,13 +392,6 @@ export default function Explore({
       </div>
     </section>
   );
-}
-
-function matchesBrowseCategory(categoryId: string, searchText: string): boolean {
-  const category = browseCategories.find((candidate) => candidate.id === categoryId);
-  return category
-    ? category.keywords.some((keyword) => searchText.includes(norm(keyword)))
-    : true;
 }
 
 function getDistance(

@@ -3,6 +3,8 @@
 @tailwind utilities;
 
 html { scroll-behavior: smooth; scroll-padding-top: 4.5rem; }
+html, body { scrollbar-width: none; -ms-overflow-style: none; }
+html::-webkit-scrollbar, body::-webkit-scrollbar { display: none; }
 body {
   background:
     radial-gradient(ellipse at 0% 8%, rgba(245, 158, 11, 0.08), transparent 28rem),
@@ -62,6 +64,44 @@ body {
   border-radius: 50%;
   background: #0f172a;
   content: "";
+}
+.user-location-marker {
+  border: 0;
+  background: transparent;
+}
+.user-location-marker span {
+  position: absolute;
+  top: 5px;
+  left: 5px;
+  width: 22px;
+  height: 22px;
+  border: 3px solid #fff;
+  border-radius: 50%;
+  background: #2563eb;
+  box-shadow: 0 2px 8px rgb(15 23 42 / 45%);
+}
+.user-map-recenter-control button {
+  min-width: 4.5rem;
+  padding: 0.5rem 0.75rem;
+  border: 0;
+  border-radius: 0.25rem;
+  background: #fff;
+  color: #0f172a;
+  font: inherit;
+  font-size: 0.8rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+.user-map-recenter-control button:hover {
+  background: #f1f5f9;
+}
+.user-map-recenter-control button:disabled {
+  cursor: wait;
+  opacity: 0.6;
+}
+.user-map-recenter-control button:focus-visible {
+  outline: 3px solid #f59e0b;
+  outline-offset: 2px;
 }
 .leaflet-container {
   z-index: 0;

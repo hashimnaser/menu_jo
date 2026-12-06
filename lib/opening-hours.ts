@@ -9,7 +9,7 @@ const weekdays = [
 ] as const;
 
 type DayHours = { open: string; close: string };
-export type OpeningStatus = { isOpen: boolean | null; closesAt: string | null };
+export type OpeningStatus = { isOpen: boolean | null; closesAt: string | null; opensAt: string | null };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -43,11 +43,8 @@ export function getOpeningStatus(
   fallbackIsOpen: boolean | null | undefined,
   now: Date = new Date(),
 ): OpeningStatus {
-  if (fallbackIsOpen === false) {
-    return { isOpen: false, closesAt: null };
-  }
   if (!hasWorkingHours(schedule)) {
-    return { isOpen: fallbackIsOpen ?? null, closesAt: null };
+    return { isOpen: fallbackIsOpen ?? null, closesAt: null, opensAt: null };
   }
 
   const parts = new Intl.DateTimeFormat("en-US", {
@@ -62,7 +59,7 @@ export function getOpeningStatus(
   const minute = Number(parts.find((part) => part.type === "minute")?.value);
   const dayIndex = weekdays.indexOf(day as (typeof weekdays)[number]);
   if (dayIndex < 0 || !Number.isFinite(hour) || !Number.isFinite(minute)) {
-    return { isOpen: fallbackIsOpen ?? null, closesAt: null };
+    return { isOpen: fallbackIsOpen ?? null, closesAt: null, opensAt: null };
   }
 
   const nowMinutes = hour * 60 + minute;
@@ -73,11 +70,19 @@ export function getOpeningStatus(
     const yesterdayOpen = timeToMinutes(yesterday.open);
     const yesterdayClose = timeToMinutes(yesterday.close);
     if (yesterdayOpen > yesterdayClose && nowMinutes < yesterdayClose) {
-      return { isOpen: true, closesAt: yesterday.close };
+      return fallbackIsOpen === false
+        ? { isOpen: false, closesAt: null, opensAt: getNextOpeningTime(schedule, dayIndex, nowMinutes) }
+        : { isOpen: true, closesAt: yesterday.close, opensAt: null };
     }
   }
 
-  if (!today) return { isOpen: false, closesAt: null };
+  if (!today) {
+    return {
+      isOpen: false,
+      closesAt: null,
+      opensAt: getNextOpeningTime(schedule, dayIndex, nowMinutes),
+    };
+  }
 
   const opensAt = timeToMinutes(today.open);
   const closesAt = timeToMinutes(today.close);
@@ -85,5 +90,24 @@ export function getOpeningStatus(
     ? nowMinutes >= opensAt && nowMinutes < closesAt
     : opensAt > closesAt && (nowMinutes >= opensAt || nowMinutes < closesAt);
 
-  return { isOpen, closesAt: isOpen ? today.close : null };
+  const isActuallyOpen = isOpen && fallbackIsOpen !== false;
+  return {
+    isOpen: isActuallyOpen,
+    closesAt: isActuallyOpen ? today.close : null,
+    opensAt: isActuallyOpen ? null : getNextOpeningTime(schedule, dayIndex, nowMinutes),
+  };
+}
+
+function getNextOpeningTime(schedule: unknown, dayIndex: number, nowMinutes: number): string | null {
+  for (let daysAhead = 0; daysAhead < weekdays.length; daysAhead++) {
+    const hours = getDayHours(schedule, weekdays[(dayIndex + daysAhead) % weekdays.length]);
+    if (!hours) continue;
+
+    const opensAt = timeToMinutes(hours.open);
+    const closesAt = timeToMinutes(hours.close);
+    if (opensAt === closesAt || (daysAhead === 0 && opensAt <= nowMinutes)) continue;
+    return hours.open;
+  }
+
+  return null;
 }

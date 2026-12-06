@@ -36,6 +36,13 @@ export default function RestaurantOpeningStatus({
       minute: "2-digit",
     }).format(new Date(`2000-01-01T${status.closesAt}:00Z`))
     : null;
+  const openingTime = status.opensAt
+    ? new Intl.DateTimeFormat(locale === "ar" ? "ar-JO" : "en-US", {
+      timeZone: "UTC",
+      hour: "numeric",
+      minute: "2-digit",
+    }).format(new Date(`2000-01-01T${status.opensAt}:00Z`))
+    : null;
 
   return (
     <p className="mt-2 inline-flex items-center gap-1.5 text-xs text-white/60">
@@ -50,6 +57,11 @@ export default function RestaurantOpeningStatus({
         {status.isOpen && closingTime && (
           <span className="text-white/45">
             {" · "}{locale === "ar" ? "يغلق" : "Closes"} {closingTime}
+          </span>
+        )}
+        {status.isOpen === false && openingTime && (
+          <span className="text-white/45">
+            {" · "}{locale === "ar" ? "يفتح" : "Opens"} {openingTime}
           </span>
         )}
       </span>

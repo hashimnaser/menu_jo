@@ -53,7 +53,7 @@ export default function RestaurantReviews({ restaurantId, locale }: { restaurant
   };
 
   return (
-    <section className="mt-10 rounded-3xl border border-ink/[0.08] bg-surface p-5 shadow-sm shadow-black/10 sm:p-7">
+    <section id="reviews" className="mt-10 scroll-mt-6 rounded-3xl border border-ink/[0.08] bg-surface p-5 shadow-sm shadow-black/10 sm:p-7">
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-ink/[0.07] pb-4">
         <div>
           <span className="text-sm font-bold text-turmeric">{locale === "ar" ? "آراء الزوار" : "Guest reviews"}</span>

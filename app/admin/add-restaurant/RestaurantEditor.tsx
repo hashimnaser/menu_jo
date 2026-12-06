@@ -2,6 +2,13 @@
 
 import { FormEvent, useEffect, useRef, useState } from "react";
 import Brand from "@/components/Brand";
+import {
+  getRestaurantCategoryIds,
+  getUnmappedRestaurantCategories,
+  restaurantCategories,
+  type PreservedRestaurantCategory,
+  type RestaurantCategoryId,
+} from "@/lib/restaurant-categories";
 
 const weekdays = [
   ["sunday", "الأحد"],
@@ -142,11 +149,13 @@ export default function RestaurantEditor({
   });
   const [branches, setBranches] = useState<AdminBranch[]>([blankBranch()]);
   const [form, setForm] = useState({
-    name: "", nameEn: "", slug: "", cuisine: "", cuisineEn: "", restaurantCategories: "", restaurantCategoriesEn: "", location: "", locationEn: "",
+    name: "", nameEn: "", slug: "", cuisine: "", cuisineEn: "", location: "", locationEn: "",
     latitude: "", longitude: "", googleMapsUrl: "",
     description: "", priceRangeMin: "", priceRangeMax: "", coverImage: "", logo: "", whatsapp: "",
     instagramUrl: "", facebookUrl: "", tiktokUrl: "",
   });
+  const [selectedRestaurantCategories, setSelectedRestaurantCategories] = useState<RestaurantCategoryId[]>([]);
+  const [preservedRestaurantCategories, setPreservedRestaurantCategories] = useState<PreservedRestaurantCategory[]>([]);
   const [serviceTypes, setServiceTypes] = useState<string[]>(["dine_in", "takeaway", "delivery"]);
   const [phones, setPhones] = useState([""]);
   const [hours, setHours] = useState<WorkingHours>({});
@@ -264,8 +273,6 @@ export default function RestaurantEditor({
           slug: restaurant.slug,
           cuisine: restaurant.cuisine ?? "",
           cuisineEn: restaurant.cuisine_en ?? "",
-          restaurantCategories: (restaurant.restaurant_categories ?? []).join("، "),
-          restaurantCategoriesEn: (restaurant.restaurant_categories_en ?? []).join(", "),
           location: restaurant.location ?? "",
           locationEn: restaurant.location_en ?? "",
           latitude: restaurant.latitude == null ? "" : String(restaurant.latitude),
@@ -281,6 +288,17 @@ export default function RestaurantEditor({
           facebookUrl: restaurant.facebook_url ?? "",
           tiktokUrl: restaurant.tiktok_url ?? "",
         });
+        const storedRestaurantCategories = restaurant.restaurant_categories ?? [];
+        const storedRestaurantCategoriesEn = restaurant.restaurant_categories_en ?? [];
+        setSelectedRestaurantCategories(getRestaurantCategoryIds([
+          ...storedRestaurantCategories,
+          ...storedRestaurantCategoriesEn,
+          restaurant.cuisine,
+          restaurant.cuisine_en,
+        ]));
+        setPreservedRestaurantCategories(
+          getUnmappedRestaurantCategories(storedRestaurantCategories, storedRestaurantCategoriesEn),
+        );
         setServiceTypes(restaurant.service_types ?? []);
         const phones = (restaurant.phone ?? "").split(/[,;|/\n]+/).map((phone) => phone.trim()).filter(Boolean);
         setPhones(phones.length ? phones : [""]);
@@ -430,6 +448,14 @@ export default function RestaurantEditor({
     setForm((current) => ({ ...current, [key]: value }));
   }
 
+  function toggleRestaurantCategory(categoryId: RestaurantCategoryId) {
+    setSelectedRestaurantCategories((current) =>
+      current.includes(categoryId)
+        ? current.filter((id) => id !== categoryId)
+        : [...current, categoryId],
+    );
+  }
+
   function updateCategory(index: number, key: "name" | "nameEn", value: string) {
     setCategories((current) => current.map((category, i) => i === index ? { ...category, [key]: value } : category));
   }
@@ -522,10 +548,20 @@ export default function RestaurantEditor({
 
     const payload = {
       ...form,
+      restaurantCategories: [
+        ...restaurantCategories
+          .filter((category) => selectedRestaurantCategories.includes(category.id))
+          .map((category) => category.ar),
+        ...preservedRestaurantCategories.map((category) => category.ar),
+      ],
+      restaurantCategoriesEn: [
+        ...restaurantCategories
+          .filter((category) => selectedRestaurantCategories.includes(category.id))
+          .map((category) => category.en),
+        ...preservedRestaurantCategories.map((category) => category.en),
+      ],
       priceRangeMin,
       priceRangeMax,
-      restaurantCategories: form.restaurantCategories.split(/[،,]/).map((category) => category.trim()).filter(Boolean),
-      restaurantCategoriesEn: form.restaurantCategoriesEn.split(/[،,]/).map((category) => category.trim()).filter(Boolean),
       serviceTypes,
       latitude,
       longitude,
@@ -685,9 +721,29 @@ export default function RestaurantEditor({
             />
             <Field label="التصنيف / المطبخ بالعربي" value={form.cuisine} onChange={(v) => update("cuisine", v)} required />
             <Field label="التصنيف / المطبخ بالإنجليزي" value={form.cuisineEn} onChange={(v) => update("cuisineEn", v)} language="en" />
-            <Field label="تصنيفات المطعم بالعربي" value={form.restaurantCategories} onChange={(v) => update("restaurantCategories", v)} placeholder="مثال: شاورما، سناكات، أرز" />
-            <Field label="تصنيفات المطعم بالإنجليزي" value={form.restaurantCategoriesEn} onChange={(v) => update("restaurantCategoriesEn", v)} language="en" placeholder="Shawarma, Snacks, Rice" />
-            <p className="text-xs leading-6 text-slate-400 sm:col-span-2">افصل التصنيفات بفاصلة، وأدخل ترجمتها بالإنجليزية بالترتيب نفسه. إذا تركت الإنجليزية فارغة سيظهر الاسم العربي للجميع.</p>
+            <fieldset className="rounded-xl border border-white/10 p-4 sm:col-span-2">
+              <legend className="px-2 text-sm font-medium text-slate-200">تصنيفات المطعم</legend>
+              <p className="text-xs leading-6 text-slate-400">اختر جميع التصنيفات التي تنطبق على المطعم؛ ستظهر باللغة النشطة للزائر.</p>
+              <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                {restaurantCategories.map((category) => (
+                  <label key={category.id} className="flex cursor-pointer items-center gap-2 rounded-lg bg-slate-900/70 px-3 py-2.5 text-sm text-slate-200">
+                    <input
+                      type="checkbox"
+                      checked={selectedRestaurantCategories.includes(category.id)}
+                      onChange={() => toggleRestaurantCategory(category.id)}
+                      className="h-4 w-4 accent-amber-400"
+                    />
+                    <span>{category.ar}</span>
+                    <span dir="ltr" className="ms-auto text-xs text-slate-400">{category.en}</span>
+                  </label>
+                ))}
+              </div>
+              {preservedRestaurantCategories.length > 0 && (
+                <p className="mt-3 text-xs leading-6 text-slate-400">
+                  ستبقى {preservedRestaurantCategories.length} قيمة تصنيف قديمة غير مطابقة محفوظة دون تغيير.
+                </p>
+              )}
+            </fieldset>
             <Field label="المنطقة / العنوان بالعربي" value={form.location} onChange={(v) => update("location", v)} required />
             <Field label="العنوان بالإنجليزي" value={form.locationEn} onChange={(v) => update("locationEn", v)} language="en" />
             <Field label="رابط الموقع على خرائط Google" value={form.googleMapsUrl} onChange={(v) => update("googleMapsUrl", v)} type="url" dir="ltr" language="en" placeholder="https://maps.google.com/..." />

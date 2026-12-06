@@ -134,7 +134,7 @@ function isValidCoordinates(latitude: unknown, longitude: unknown) {
 function isValidRestaurantCategories(value: unknown): value is string[] {
   if (
     !Array.isArray(value) ||
-    value.length > 12 ||
+    value.length > 40 ||
     !value.every((category) =>
       typeof category === "string" && category.trim().length > 0 && category.trim().length <= 40,
     )

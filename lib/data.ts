@@ -1,3 +1,5 @@
+import type { RestaurantCategoryId } from "@/lib/restaurant-categories";
+
 export type Item = {
   name: string;
   nameEn?: string | null;
@@ -50,6 +52,7 @@ export type Restaurant = {
   areaEn?: string | null;
   branches?: Branch[];
   serviceTypes?: string[];
+  restaurantCategoryIds?: RestaurantCategoryId[];
   restaurantCategories?: string[];
   instagramUrl?: string | null;
   facebookUrl?: string | null;

@@ -44,6 +44,7 @@ export type Database = {
           working_hours: Json;
           is_open_now: boolean;
           created_at: string;
+          updated_at: string;
         };
         Insert: {
           id?: string;
@@ -79,6 +80,7 @@ export type Database = {
           working_hours?: Json;
           is_open_now?: boolean;
           created_at?: string;
+          updated_at?: string;
         };
         Update: {
           id?: string;
@@ -114,6 +116,7 @@ export type Database = {
           working_hours?: Json;
           is_open_now?: boolean;
           created_at?: string;
+          updated_at?: string;
         };
         Relationships: [
           {

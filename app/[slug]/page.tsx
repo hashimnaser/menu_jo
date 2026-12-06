@@ -9,9 +9,14 @@ import RestaurantMenu from "@/components/RestaurantMenu";
 import RestaurantActions from "@/components/RestaurantActions";
 import { getLocale, localizedValue, type Locale } from "@/lib/i18n";
 import { formatPriceRange, getPriceRange } from "@/lib/price-range";
+import {
+  getLocalizedRestaurantCategoryLabels,
+  getRestaurantCategoryIds,
+} from "@/lib/restaurant-categories";
 import { getOpeningStatus, hasWorkingHours } from "@/lib/opening-hours";
+import { siteUrl } from "@/lib/seo";
 import RestaurantScrollReset from "./RestaurantScrollReset";
-import RestaurantOpeningStatus from "./RestaurantOpeningStatus";
+import RestaurantOpeningStatus from "@/components/RestaurantOpeningStatus";
 
 type Props = { params: { slug: string } };
 
@@ -24,6 +29,41 @@ const serviceLabels: Record<string, { ar: string; en: string }> = {
 };
 const restaurantTagClass =
   "inline-flex rounded-full border border-white/10 bg-white/[0.035] px-3 py-1.5 text-xs font-medium text-white/70";
+const schemaWeekdays = [
+  ["sunday", "Sunday"],
+  ["monday", "Monday"],
+  ["tuesday", "Tuesday"],
+  ["wednesday", "Wednesday"],
+  ["thursday", "Thursday"],
+  ["friday", "Friday"],
+  ["saturday", "Saturday"],
+] as const;
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function getOpeningHoursSpecification(schedule: unknown) {
+  if (!isRecord(schedule)) return [];
+
+  return schemaWeekdays.flatMap(([key, dayOfWeek]) => {
+    const hours = schedule[key];
+    if (
+      !isRecord(hours) ||
+      typeof hours.open !== "string" ||
+      typeof hours.close !== "string" ||
+      !/^([01]\d|2[0-3]):[0-5]\d$/.test(hours.open) ||
+      !/^([01]\d|2[0-3]):[0-5]\d$/.test(hours.close)
+    ) return [];
+
+    return [{
+      "@type": "OpeningHoursSpecification",
+      dayOfWeek: `https://schema.org/${dayOfWeek}`,
+      opens: hours.open,
+      closes: hours.close,
+    }];
+  });
+}
 
 function isSafeSocialUrl(value: string | null | undefined, domain: string) {
   if (!value) return false;
@@ -103,6 +143,12 @@ async function getRestaurant(slug: string, locale: Locale = "ar"): Promise<Resta
     .split(/[,;|/\n]+/)
     .map((phone: string) => phone.trim().replace(/^["'\[\]]+|["'\[\]]+$/g, ""))
     .filter((phone: string) => /\d/.test(phone));
+  const restaurantCategoryIds = getRestaurantCategoryIds([
+    ...(data.restaurant_categories ?? []),
+    ...(data.restaurant_categories_en ?? []),
+    data.cuisine,
+    data.cuisine_en,
+  ]);
 
   return {
     id: data.id,
@@ -144,9 +190,8 @@ async function getRestaurant(slug: string, locale: Locale = "ar"): Promise<Resta
       ? [localizedValue(locale, data.cuisine, data.cuisine_en)]
       : data.categories.map((category) => localizedValue(locale, category.name, category.name_en)),
     cuisineEn: data.cuisine ? [data.cuisine_en] : data.categories.map((category) => category.name_en),
-    restaurantCategories: (data.restaurant_categories ?? []).map((category: string, index: number) =>
-      locale === "en" ? data.restaurant_categories_en?.[index] || category : category,
-    ),
+    restaurantCategoryIds,
+    restaurantCategories: getLocalizedRestaurantCategoryLabels(restaurantCategoryIds, locale),
     phoneNumbers,
     whatsapp: (primaryBranch?.whatsapp ?? data.whatsapp ?? phoneNumbers[0])?.replace(/\D/g, ""),
     priceRangeMin: data.price_range_min,
@@ -178,10 +223,11 @@ async function getRestaurant(slug: string, locale: Locale = "ar"): Promise<Resta
 }
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
+  const locale = await getLocale();
   const supabase = createClient();
   const { data: restaurant, error } = await supabase
     .from("restaurants")
-    .select("name,name_ar,name_en,location,location_en")
+    .select("name,name_ar,name_en,description,description_en,location,location_en,branches(address_ar,address_en,areas(name_ar,name_en,cities(name_ar,name_en)))")
     .eq("slug", params.slug)
     .maybeSingle();
 
@@ -190,12 +236,54 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   }
   if (!restaurant) return {};
 
-  const name = restaurant.name_ar ?? restaurant.name;
-  const location = restaurant.location ?? restaurant.location_en;
+  const name = localizedValue(locale, restaurant.name_ar ?? restaurant.name, restaurant.name_en);
+  const branchRows = Array.isArray(restaurant.branches)
+    ? restaurant.branches
+    : restaurant.branches
+      ? [restaurant.branches]
+      : [];
+  const primaryBranch = branchRows[0];
+  const area = primaryBranch?.areas;
+  const city = area?.cities;
+  const branchLocation = [
+    city ? localizedValue(locale, city.name_ar, city.name_en) : "",
+    area ? localizedValue(locale, area.name_ar, area.name_en) : "",
+  ].filter(Boolean).join(" - ");
+  const location = branchLocation || localizedValue(locale, restaurant.location ?? "", restaurant.location_en);
   const locationText = location ? ` - ${location}` : "";
+  const title = locale === "ar"
+    ? `منيو وأسعار ${name}${locationText} | MenuJo`
+    : `Menu and Prices for ${name}${locationText} | MenuJo`;
+  const description = restaurant.description
+    ? localizedValue(locale, restaurant.description, restaurant.description_en)
+    : locale === "ar"
+      ? `تصفح منيو وأسعار ${name}${locationText}، وتعرّف على الأطباق وطرق التواصل وموقع المطعم عبر MenuJo.`
+      : `Browse the menu and prices for ${name}${locationText}, including dishes, contact details, and location on MenuJo.`;
+  const canonicalUrl = `/${encodeURIComponent(params.slug)}`;
+  const imageUrl = new URL(
+    `${encodeURIComponent(params.slug)}/opengraph-image`,
+    `${siteUrl}/`,
+  ).toString();
+
   return {
-    title: { absolute: `منيو وأسعار ${name}${locationText} | MenuJo` },
-    description: `تصفح منيو وأسعار ${name}${locationText}، وتعرّف على الأطباق وطرق التواصل وموقع المطعم عبر MenuJo.`,
+    title: { absolute: title },
+    description,
+    alternates: { canonical: canonicalUrl },
+    openGraph: {
+      type: "website",
+      url: canonicalUrl,
+      siteName: "MenuJo",
+      title,
+      description,
+      locale: locale === "ar" ? "ar_JO" : "en_US",
+      images: [{ url: imageUrl, width: 1200, height: 630, alt: name }],
+    },
+    twitter: {
+      card: "summary_large_image",
+      title,
+      description,
+      images: [imageUrl],
+    },
   };
 }
 
@@ -206,38 +294,83 @@ export default async function MenuPage({ params }: Props) {
 
   const priceRange = getPriceRange(r.categories, r.priceRangeMin, r.priceRangeMax);
   const formattedPriceRange = priceRange ? formatPriceRange(priceRange, locale) : null;
+  const canonicalUrl = new URL(`/${encodeURIComponent(r.slug)}`, `${siteUrl}/`).toString();
+  const imageUrl = r.coverImage ?? r.logo;
+  const schemaImage = imageUrl ? new URL(imageUrl, `${siteUrl}/`).toString() : undefined;
+  const [cityName, ...areaParts] = r.city.split(" - ");
+  const structuredPriceRange = priceRange
+    ? `JOD ${priceRange.minimum} - JOD ${priceRange.maximum}`
+    : undefined;
+  const openingHours = getOpeningHoursSpecification(r.workingHours);
+  const aggregateRating =
+    typeof r.reviewCount === "number" &&
+    r.reviewCount > 0 &&
+    typeof r.averageRating === "number"
+      ? {
+        "@type": "AggregateRating",
+        ratingValue: r.averageRating,
+        reviewCount: r.reviewCount,
+      }
+      : undefined;
   const jsonLd = {
     "@context": "https://schema.org",
-    "@type": "Restaurant",
-    name: r.name,
-    servesCuisine: r.cuisine,
-    telephone: r.phoneNumbers?.[0],
-    ...(formattedPriceRange ? { priceRange: formattedPriceRange } : {}),
-    address: {
-      "@type": "PostalAddress",
-      addressLocality: r.area ?? r.city,
-      addressRegion: r.city.split(" - ")[0],
-      addressCountry: "JO",
-    },
-    hasMenu: {
-      "@type": "Menu",
-      hasMenuSection: r.categories.map((c) => ({
-        "@type": "MenuSection",
-        name: c.title,
-        hasMenuItem: c.items.map((i) => ({
-          "@type": "MenuItem",
-          name: i.name,
-          description: i.desc,
-          offers: { "@type": "Offer", price: i.price, priceCurrency: "JOD" },
-        })),
-      })),
-    },
+    "@graph": [
+      {
+        "@type": "Restaurant",
+        "@id": `${canonicalUrl}#restaurant`,
+        url: canonicalUrl,
+        name: r.name,
+        ...(schemaImage ? { image: [schemaImage] } : {}),
+        ...(r.cuisine.length ? { servesCuisine: r.cuisine } : {}),
+        ...(r.phoneNumbers?.[0] ? { telephone: r.phoneNumbers[0] } : {}),
+        ...(structuredPriceRange ? { priceRange: structuredPriceRange } : {}),
+        address: {
+          "@type": "PostalAddress",
+          ...(r.branches?.[0]?.address ? { streetAddress: r.branches[0].address } : {}),
+          addressLocality: areaParts.join(" - ") || r.branches?.[0]?.area || r.city,
+          addressRegion: cityName || r.city,
+          addressCountry: "JO",
+        },
+        ...(openingHours.length ? { openingHoursSpecification: openingHours } : {}),
+        ...(aggregateRating ? { aggregateRating } : {}),
+        hasMenu: {
+          "@type": "Menu",
+          name: locale === "ar" ? `منيو ${r.name}` : `${r.name} menu`,
+          hasMenuSection: r.categories.map((category) => ({
+            "@type": "MenuSection",
+            name: category.title,
+            hasMenuItem: category.items.map((item) => ({
+              "@type": "MenuItem",
+              name: item.name,
+              ...(item.desc ? { description: item.desc } : {}),
+              ...(item.image ? { image: new URL(item.image, `${siteUrl}/`).toString() } : {}),
+              offers: { "@type": "Offer", price: item.price, priceCurrency: "JOD" },
+            })),
+          })),
+        },
+      },
+      {
+        "@type": "BreadcrumbList",
+        itemListElement: [
+          {
+            "@type": "ListItem",
+            position: 1,
+            name: locale === "ar" ? "الرئيسية" : "Home",
+            item: `${siteUrl}/`,
+          },
+          {
+            "@type": "ListItem",
+            position: 2,
+            name: r.name,
+            item: canonicalUrl,
+          },
+        ],
+      },
+    ],
   };
   const mapUrl = getRestaurantMapUrl(r);
   const openingStatus = getOpeningStatus(r.workingHours, r.isOpenNow);
-  const restaurantCategories = r.restaurantCategories?.length
-    ? r.restaurantCategories
-    : r.cuisine.flatMap((category) => category.split(/[،,]/).map((tag) => tag.trim()).filter(Boolean));
+  const restaurantCategories = r.restaurantCategories ?? [];
   const serviceTypes = r.serviceTypes ?? [];
   const socialLinks = [
     { href: r.instagramUrl, domain: "instagram.com", label: "Instagram", icon: "ig" },
@@ -250,7 +383,10 @@ export default async function MenuPage({ params }: Props) {
   return (
     <main className="min-h-screen px-5 pb-16">
       <RestaurantScrollReset slug={params.slug} />
-      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }} />
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd).replace(/</g, "\\u003c") }}
+      />
 
       <div className="mx-auto max-w-4xl">
         <section className="mt-3 overflow-hidden rounded-[2rem] border border-white/10 bg-surface shadow-xl shadow-black/20">
@@ -285,13 +421,13 @@ export default async function MenuPage({ params }: Props) {
                     <span className="text-xs font-medium text-white/50">({r.reviewCount ?? 0})</span>
                     </span>
                   ) : (
-                    <span
-                      className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-emerald-200/10 bg-emerald-300/[0.04] px-3 py-1 text-xs font-medium text-emerald-100/75"
-                      aria-label={locale === "ar" ? "مطعم جديد على MenuJo، لا توجد تقييمات بعد" : "New on MenuJo, not rated yet"}
+                    <a
+                      href="#reviews"
+                      className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-turmeric/25 bg-turmeric/10 px-3 py-1 text-xs font-semibold text-turmeric transition hover:bg-turmeric/20 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-turmeric"
                     >
-                      <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-emerald-300/70" />
-                      {locale === "ar" ? "جديد" : "New"}
-                    </span>
+                      <span aria-hidden="true">★</span>
+                      {locale === "ar" ? "كن أول من يقيّم" : "Be the first to review"}
+                    </a>
                   )}
                   {formattedPriceRange && (
                     <span
