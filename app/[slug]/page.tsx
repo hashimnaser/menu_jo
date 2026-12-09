@@ -227,7 +227,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const supabase = createClient();
   const { data: restaurant, error } = await supabase
     .from("restaurants")
-    .select("name,name_ar,name_en,description,description_en,location,location_en,branches(address_ar,address_en,areas(name_ar,name_en,cities(name_ar,name_en)))")
+    .select("name,name_ar,name_en,description,description_en,cover_image,cover_url,location,location_en,branches(branch_name_ar,branch_name_en,address_ar,address_en,areas(name_ar,name_en,cities(name_ar,name_en)))")
     .eq("slug", params.slug)
     .maybeSingle();
 
@@ -243,6 +243,9 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
       ? [restaurant.branches]
       : [];
   const primaryBranch = branchRows[0];
+  const branchName = primaryBranch
+    ? localizedValue(locale, primaryBranch.branch_name_ar, primaryBranch.branch_name_en).trim()
+    : "";
   const area = primaryBranch?.areas;
   const city = area?.cities;
   const branchLocation = [
@@ -251,19 +254,22 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   ].filter(Boolean).join(" - ");
   const location = branchLocation || localizedValue(locale, restaurant.location ?? "", restaurant.location_en);
   const locationText = location ? ` - ${location}` : "";
+  const branchTitle = branchName && !name.includes(branchName) ? ` - ${branchName}` : "";
   const title = locale === "ar"
-    ? `منيو وأسعار ${name}${locationText} | MenuJo`
-    : `Menu and Prices for ${name}${locationText} | MenuJo`;
+    ? `منيو وأسعار ${name}${branchTitle} | MenuJo`
+    : `Menu and Prices for ${name}${branchTitle} | MenuJo`;
   const description = restaurant.description
     ? localizedValue(locale, restaurant.description, restaurant.description_en)
     : locale === "ar"
       ? `تصفح منيو وأسعار ${name}${locationText}، وتعرّف على الأطباق وطرق التواصل وموقع المطعم عبر MenuJo.`
       : `Browse the menu and prices for ${name}${locationText}, including dishes, contact details, and location on MenuJo.`;
   const canonicalUrl = `/${encodeURIComponent(params.slug)}`;
-  const imageUrl = new URL(
+  const generatedImageUrl = new URL(
     `${encodeURIComponent(params.slug)}/opengraph-image`,
     `${siteUrl}/`,
   ).toString();
+  const coverImage = restaurant.cover_url ?? restaurant.cover_image;
+  const imageUrl = coverImage ? new URL(coverImage, `${siteUrl}/`).toString() : generatedImageUrl;
 
   return {
     title: { absolute: title },
