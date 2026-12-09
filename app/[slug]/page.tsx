@@ -7,6 +7,7 @@ import { getRestaurantMapUrl } from "@/lib/google-maps";
 import RestaurantReviews from "@/components/RestaurantReviews";
 import RestaurantMenu from "@/components/RestaurantMenu";
 import RestaurantActions from "@/components/RestaurantActions";
+import TrackedAnchor from "@/components/TrackedAnchor";
 import { getLocale, localizedValue, type Locale } from "@/lib/i18n";
 import { formatPriceRange, getPriceRange } from "@/lib/price-range";
 import {
@@ -427,13 +428,16 @@ export default async function MenuPage({ params }: Props) {
                     <span className="text-xs font-medium text-white/50">({r.reviewCount ?? 0})</span>
                     </span>
                   ) : (
-                    <a
+                    <TrackedAnchor
                       href="#reviews"
+                      restaurantId={r.id}
+                      eventType="rating"
+                      eventTarget="summary"
                       className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-turmeric/25 bg-turmeric/10 px-3 py-1 text-xs font-semibold text-turmeric transition hover:bg-turmeric/20 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-turmeric"
                     >
                       <span aria-hidden="true">★</span>
                       {locale === "ar" ? "كن أول من يقيّم" : "Be the first to review"}
-                    </a>
+                    </TrackedAnchor>
                   )}
                   {formattedPriceRange && (
                     <span
@@ -463,8 +467,10 @@ export default async function MenuPage({ params }: Props) {
             )}
             <div className="mt-4">
               {mapUrl ? (
-                <a
+                <TrackedAnchor
                   href={mapUrl}
+                  restaurantId={r.id}
+                  eventType="location"
                   target="_blank"
                   rel="noopener noreferrer"
                   className="inline-flex items-center gap-2 text-sm text-white/70 transition hover:text-turmeric hover:underline hover:underline-offset-4"
@@ -475,7 +481,7 @@ export default async function MenuPage({ params }: Props) {
                   </svg>
                   {r.city}
                   <span aria-hidden="true" className="text-xs">↗</span>
-                </a>
+                </TrackedAnchor>
               ) : (
                 <p className="inline-flex items-center gap-2 text-sm text-white/70">
                   <svg aria-hidden="true" viewBox="0 0 20 20" className="h-4 w-4 fill-current">
@@ -544,9 +550,12 @@ export default async function MenuPage({ params }: Props) {
             {socialLinks.length > 0 && (
               <nav className="mt-4 flex items-center gap-2" aria-label={locale === "ar" ? "حسابات التواصل الاجتماعي" : "Social media"}>
                 {socialLinks.map((social) => (
-                  <a
+                  <TrackedAnchor
                     key={social.domain}
                     href={social.href}
+                    restaurantId={r.id}
+                    eventType="social"
+                    eventTarget={social.domain.replace(".com", "")}
                     target="_blank"
                     rel="noopener noreferrer"
                     aria-label={social.label}
@@ -554,7 +563,7 @@ export default async function MenuPage({ params }: Props) {
                     className="grid h-10 w-10 place-items-center rounded-full border border-white/10 bg-slate-900/50 text-sm font-bold text-white/75 transition hover:border-turmeric/50 hover:text-turmeric"
                   >
                     {social.icon}
-                  </a>
+                  </TrackedAnchor>
                 ))}
               </nav>
             )}

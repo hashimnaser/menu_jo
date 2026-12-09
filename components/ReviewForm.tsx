@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import type { User } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/client";
+import { trackRestaurantEvent } from "@/lib/restaurant-analytics";
 import type { Review } from "@/lib/reviews";
 import type { Locale } from "@/lib/i18n";
 
@@ -151,6 +152,7 @@ export default function ReviewForm({
       <button
         type="button"
         onClick={() => {
+          void trackRestaurantEvent({ restaurantId }, "rating", "form");
           setMessage("");
           setIsOpen(true);
         }}

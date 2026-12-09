@@ -338,19 +338,22 @@ export type Database = {
         Row: {
           id: string;
           restaurant_id: string;
-          event_type: "call" | "whatsapp" | "share" | "page_view";
+          event_type: "call" | "whatsapp" | "share" | "social" | "language" | "rating" | "location" | "page_view";
+          event_target: "instagram" | "facebook" | "tiktok" | "ar" | "en" | "summary" | "form" | null;
           created_at: string;
         };
         Insert: {
           id?: string;
           restaurant_id: string;
-          event_type: "call" | "whatsapp" | "share" | "page_view";
+          event_type: "call" | "whatsapp" | "share" | "social" | "language" | "rating" | "location" | "page_view";
+          event_target?: "instagram" | "facebook" | "tiktok" | "ar" | "en" | "summary" | "form" | null;
           created_at?: string;
         };
         Update: {
           id?: string;
           restaurant_id?: string;
-          event_type?: "call" | "whatsapp" | "share" | "page_view";
+          event_type?: "call" | "whatsapp" | "share" | "social" | "language" | "rating" | "location" | "page_view";
+          event_target?: "instagram" | "facebook" | "tiktok" | "ar" | "en" | "summary" | "form" | null;
           created_at?: string;
         };
         Relationships: [

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { createClient } from "@/lib/supabase/client";
+import { trackRestaurantEvent } from "@/lib/restaurant-analytics";
 import type { Locale } from "@/lib/i18n";
 
 type Props = {
@@ -11,19 +11,6 @@ type Props = {
   whatsapp?: string;
   locale: Locale;
 };
-
-type EventType = "call" | "whatsapp" | "share" | "page_view";
-
-async function trackEvent(restaurantId: string, eventType: EventType): Promise<void> {
-  try {
-    const { error } = await createClient()
-      .from("restaurant_analytics")
-      .insert({ restaurant_id: restaurantId, event_type: eventType });
-    if (error) console.error(`Could not track restaurant ${eventType} event:`, error.message);
-  } catch (error) {
-    console.error(`Could not track restaurant ${eventType} event:`, error);
-  }
-}
 
 function getTelephoneHref(phoneNumber: string): string {
   return `tel:${phoneNumber.replace(/[^\d+]/g, "")}`;
@@ -75,7 +62,7 @@ export default function RestaurantActions({
   useEffect(() => {
     if (pageViewTracked.current) return;
     pageViewTracked.current = true;
-    void trackEvent(restaurantId, "page_view");
+    void trackRestaurantEvent({ restaurantId }, "page_view");
   }, [restaurantId]);
 
   useEffect(() => {
@@ -94,7 +81,7 @@ export default function RestaurantActions({
   }, [isPhoneModalOpen]);
 
   const shareRestaurant = async () => {
-    void trackEvent(restaurantId, "share");
+    void trackRestaurantEvent({ restaurantId }, "share");
     const shareData = { title: restaurantName, url: window.location.href };
     if (navigator.share) {
       try {
@@ -120,7 +107,10 @@ export default function RestaurantActions({
   const callButton = (
     <button
       type="button"
-      onClick={() => setIsPhoneModalOpen(true)}
+      onClick={() => {
+        void trackRestaurantEvent({ restaurantId }, "call");
+        setIsPhoneModalOpen(true);
+      }}
       className={actionClassName}
     >
       <span aria-hidden="true" className={shareIconClassName}><PhoneIcon /></span>
@@ -144,7 +134,7 @@ export default function RestaurantActions({
         ) : phoneNumbers.length === 1 ? (
           <a
             href={getTelephoneHref(phoneNumbers[0])}
-            onClick={() => void trackEvent(restaurantId, "call")}
+            onClick={() => void trackRestaurantEvent({ restaurantId }, "call")}
             className={actionClassName}
           >
             <span aria-hidden="true" className={shareIconClassName}><PhoneIcon /></span>
@@ -154,7 +144,7 @@ export default function RestaurantActions({
         {whatsapp ? (
           <a
             href={`https://wa.me/${whatsapp}`}
-            onClick={() => void trackEvent(restaurantId, "whatsapp")}
+            onClick={() => void trackRestaurantEvent({ restaurantId }, "whatsapp")}
             className={actionClassName}
           >
             <span aria-hidden="true" className={shareIconClassName}>
@@ -228,7 +218,6 @@ export default function RestaurantActions({
                   <a
                     href={getTelephoneHref(phoneNumber)}
                     onClick={() => {
-                      void trackEvent(restaurantId, "call");
                       setIsPhoneModalOpen(false);
                     }}
                     className="flex items-center justify-between rounded-2xl border border-ink/10 bg-surface-raised px-4 py-3 font-semibold text-ink transition hover:border-turmeric/50 hover:bg-turmeric/10"

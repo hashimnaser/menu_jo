@@ -1,21 +1,27 @@
 "use client";
 
 import { useState } from "react";
+import { trackRestaurantEvent } from "@/lib/restaurant-analytics";
 import type { Locale } from "@/lib/i18n";
 
 export default function LanguageSwitcher({
   locale,
   variant = "light",
+  restaurantSlug,
 }: {
   locale: Locale;
   variant?: "light" | "brand" | "header";
+  restaurantSlug?: string;
 }) {
   const [changing, setChanging] = useState(false);
 
-  function changeLanguage() {
+  async function changeLanguage() {
     if (changing) return;
     setChanging(true);
     const nextLocale = locale === "ar" ? "en" : "ar";
+    if (restaurantSlug) {
+      await trackRestaurantEvent({ restaurantSlug }, "language", nextLocale);
+    }
     document.cookie = `menu-locale=${nextLocale}; Path=/; Max-Age=31536000; SameSite=Lax`;
     window.location.reload();
   }

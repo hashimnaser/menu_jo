@@ -54,7 +54,13 @@ export default function Brand({ locale = "ar", onBack }: { locale?: Locale; onBa
             Men<span className="text-turmeric">U</span>
           </span>
         </Link>
-        {isRestaurantPage && <LanguageSwitcher locale={locale} variant="header" />}
+        {isRestaurantPage && (
+          <LanguageSwitcher
+            locale={locale}
+            variant="header"
+            restaurantSlug={restaurantSlug ?? undefined}
+          />
+        )}
       </div>
     </header>
   );
