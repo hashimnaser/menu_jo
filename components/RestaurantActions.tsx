@@ -12,8 +12,19 @@ type Props = {
   locale: Locale;
 };
 
+function getInternationalPhoneNumber(phoneNumber: string): string {
+  const digits = phoneNumber.replace(/\D/g, "");
+  if (digits.startsWith("00")) return digits.slice(2);
+  if (digits.length === 10 && digits.startsWith("0")) return `962${digits.slice(1)}`;
+  return digits;
+}
+
 function getTelephoneHref(phoneNumber: string): string {
-  return `tel:${phoneNumber.replace(/[^\d+]/g, "")}`;
+  return `tel:+${getInternationalPhoneNumber(phoneNumber)}`;
+}
+
+function getWhatsAppHref(phoneNumber: string): string {
+  return `https://wa.me/${getInternationalPhoneNumber(phoneNumber)}`;
 }
 
 function PhoneIcon() {
@@ -143,7 +154,7 @@ export default function RestaurantActions({
         ) : callButton}
         {whatsapp ? (
           <a
-            href={`https://wa.me/${whatsapp}`}
+            href={getWhatsAppHref(whatsapp)}
             onClick={() => void trackRestaurantEvent({ restaurantId }, "whatsapp")}
             className={actionClassName}
           >
@@ -222,7 +233,7 @@ export default function RestaurantActions({
                     }}
                     className="flex items-center justify-between rounded-2xl border border-ink/10 bg-surface-raised px-4 py-3 font-semibold text-ink transition hover:border-turmeric/50 hover:bg-turmeric/10"
                   >
-                    <span>{phoneNumber}</span>
+                    <span>+{getInternationalPhoneNumber(phoneNumber)}</span>
                     <span aria-hidden="true">☎</span>
                   </a>
                 </li>

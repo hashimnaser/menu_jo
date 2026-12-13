@@ -43,6 +43,27 @@ type AnalyticsResponse = {
   pageSize?: number;
   error?: string;
 };
+type AnalyticsReport = {
+  events: AnalyticsEvent[];
+  restaurants: RestaurantOption[];
+  dateFrom: string;
+  dateTo: string;
+  restaurantId: string;
+  eventType: string;
+  eventTarget: string;
+  createdAt: string;
+};
+
+async function loadPdfFont(path: string) {
+  const response = await fetch(path);
+  if (!response.ok) throw new Error("تعذر تحميل الخط العربي لتجهيز ملف PDF.");
+  const bytes = new Uint8Array(await response.arrayBuffer());
+  let binary = "";
+  for (let offset = 0; offset < bytes.length; offset += 0x8000) {
+    binary += String.fromCharCode(...bytes.subarray(offset, offset + 0x8000));
+  }
+  return btoa(binary);
+}
 
 const emptyCounts: Counts = {
   call: 0,
@@ -55,23 +76,37 @@ const emptyCounts: Counts = {
   page_view: 0,
 };
 const fieldClass = "w-full min-w-0 rounded-xl border border-white/10 bg-slate-900 px-3 py-2.5 text-sm text-white";
+const exportPageSize = 500;
 
 const copy = {
   ar: {
     workspace: "مساحة العمل",
     title: "قراءات التفاعل",
-    description: "تابع نقرات الأزرار وزيارات صفحات المطاعم ووقت كل تفاعل، وفلتر النتائج حسب المطعم أو نوع التفاعل.",
+    description: "فلتر القراءات حسب المطعم والتفاعل والتاريخ، ثم صدّر النتائج إلى PDF.",
     restaurant: "المطعم",
     allRestaurants: "كل المطاعم",
     interactionType: "نوع التفاعل",
     allTypes: "كل التفاعلات",
     target: "التفصيل",
     allTargets: "كل التفاصيل",
+    dateFrom: "من تاريخ",
+    dateTo: "إلى تاريخ",
+    clearFilters: "مسح الفلاتر",
+    exportPdf: "تصدير PDF",
+    exporting: "جارٍ تنزيل PDF...",
+    reportDate: "الفترة",
+    reportGenerated: "تاريخ ووقت التصدير (عمّان)",
+    date: "التاريخ",
+    dateAndTime: "التاريخ والوقت (عمّان)",
+    dailySummary: "ملخص القراءات حسب اليوم",
+    dailyTotal: "إجمالي اليوم",
+    detailsTitle: "تفاصيل القراءات",
+    filterAll: "الكل",
+    invalidDateRange: "تاريخ البداية يجب أن يسبق تاريخ النهاية أو يساويه.",
     summary: "إجمالي القراءات",
-    summaryHint: "اضغط على النوع لعرض سجلاته",
+    summaryHint: "اضغط على نوع التفاعل لتصفية السجل",
     log: "سجل التفاعلات والزيارات",
     restaurantFallback: "مطعم",
-    time: "الوقت (عمّان)",
     previous: "السابق",
     next: "التالي",
     page: (current: number, total: number) => `صفحة ${current} من ${total}`,
@@ -85,18 +120,31 @@ const copy = {
   en: {
     workspace: "Workspace",
     title: "Interaction analytics",
-    description: "Track button clicks and restaurant page visits, including when they happened. Filter by restaurant or interaction type.",
+    description: "Filter interactions by restaurant, type, and date, then export the matching records to PDF.",
     restaurant: "Restaurant",
     allRestaurants: "All restaurants",
     interactionType: "Interaction type",
     allTypes: "All interactions",
     target: "Details",
     allTargets: "All details",
+    dateFrom: "From date",
+    dateTo: "To date",
+    clearFilters: "Clear filters",
+    exportPdf: "Export PDF",
+    exporting: "Downloading PDF...",
+    reportDate: "Date range",
+    reportGenerated: "Export date and time (Amman)",
+    date: "Date",
+    dateAndTime: "Date and time (Amman)",
+    dailySummary: "Daily interaction summary",
+    dailyTotal: "Daily total",
+    detailsTitle: "Interaction details",
+    filterAll: "All",
+    invalidDateRange: "The start date must be on or before the end date.",
     summary: "Total interactions",
     summaryHint: "Select a type to view its records",
     log: "Interactions and visits",
     restaurantFallback: "Restaurant",
-    time: "Time (Amman)",
     previous: "Previous",
     next: "Next",
     page: (current: number, total: number) => `Page ${current} of ${total}`,
@@ -118,16 +166,100 @@ function getTargetLabel(target: string | null, locale: Locale) {
   return eventTargets.find((item) => item.value === target)?.[locale] ?? "—";
 }
 
-function formatEventTime(value: string, locale: Locale) {
+function formatEventDate(value: string, locale: Locale) {
   return new Intl.DateTimeFormat(locale === "ar" ? "ar-JO" : "en-GB", {
     timeZone: "Asia/Amman",
     year: "numeric",
     month: "short",
     day: "numeric",
+  }).format(new Date(value));
+}
+
+function formatEventClock(value: string, locale: Locale) {
+  return new Intl.DateTimeFormat(locale === "ar" ? "ar-JO" : "en-GB", {
+    timeZone: "Asia/Amman",
     hour: "numeric",
     minute: "2-digit",
-    second: "2-digit",
+    hourCycle: locale === "ar" ? "h12" : "h23",
   }).format(new Date(value));
+}
+
+function formatEventDateTime(value: string, locale: Locale) {
+  return `${formatEventDate(value, locale)} (${formatEventClock(value, locale)})`;
+}
+
+function reverseForRtlPdf(value: string) {
+  return value.split("").reverse().join("");
+}
+
+function formatPdfEventDate(value: string, locale: Locale) {
+  if (locale !== "ar") {
+    return formatEventDate(value, locale);
+  }
+
+  return reverseForRtlPdf(getAmmanDate(value));
+}
+
+function formatPdfEventClock(value: string, locale: Locale) {
+  if (locale !== "ar") {
+    return formatEventClock(value, locale);
+  }
+
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Asia/Amman",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).formatToParts(new Date(value));
+  const fields = Object.fromEntries(parts.map((part) => [part.type, part.value]));
+  return reverseForRtlPdf(`${fields.hour}:${fields.minute}`);
+}
+
+function formatPdfEventDateTime(value: string, locale: Locale) {
+  return `${formatPdfEventDate(value, locale)} (${formatPdfEventClock(value, locale)})`;
+}
+
+function formatPdfTimestamp(value: string) {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Amman",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).formatToParts(new Date(value));
+  const fields = Object.fromEntries(parts.map((part) => [part.type, part.value]));
+  return `${fields.year}-${fields.month}-${fields.day} | ${fields.hour}:${fields.minute}`;
+}
+
+function getAmmanDate(value: string) {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Amman",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(new Date(value));
+  const fields = Object.fromEntries(parts.map((part) => [part.type, part.value]));
+  return `${fields.year}-${fields.month}-${fields.day}`;
+}
+
+function formatDailySummaryDate(value: string, locale: Locale) {
+  const [year, month, day] = value.split("-");
+  const date = `${day}/${month}/${year}`;
+  const weekday = getWeekdayLabel(value, locale);
+  return `${locale === "ar" ? reverseForRtlPdf(date) : date} (${weekday})`;
+}
+
+function getWeekdayLabel(value: string, locale: Locale) {
+  return new Intl.DateTimeFormat(locale === "ar" ? "ar-JO" : "en-GB", {
+    timeZone: "Asia/Amman",
+    weekday: "long",
+  }).format(new Date(`${value}T12:00:00.000Z`));
+}
+
+function preparePdfText(value: string, locale: Locale) {
+  return locale === "ar" ? value.replace(/[()]/g, (bracket) => bracket === "(" ? ")" : "(") : value;
 }
 
 function getRestaurantName(restaurant: RestaurantOption, locale: Locale) {
@@ -143,18 +275,33 @@ export default function AdminAnalytics({ locale }: { locale: Locale }) {
   const [restaurantId, setRestaurantId] = useState("");
   const [eventType, setEventType] = useState("");
   const [eventTarget, setEventTarget] = useState("");
+  const [dateFrom, setDateFrom] = useState("");
+  const [dateTo, setDateTo] = useState("");
   const [page, setPage] = useState(0);
   const [pageSize, setPageSize] = useState(50);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
+  const [exporting, setExporting] = useState(false);
   const [error, setError] = useState("");
+  const dateRangeInvalid = Boolean(dateFrom && dateTo && dateFrom > dateTo);
 
   useEffect(() => {
+    if (dateRangeInvalid) {
+      setEvents([]);
+      setCounts(emptyCounts);
+      setTotal(0);
+      setError(text.invalidDateRange);
+      setLoading(false);
+      return;
+    }
+
     const controller = new AbortController();
     const params = new URLSearchParams({ page: String(page) });
     if (restaurantId) params.set("restaurantId", restaurantId);
     if (eventType) params.set("eventType", eventType);
     if (eventTarget) params.set("eventTarget", eventTarget);
+    if (dateFrom) params.set("dateFrom", dateFrom);
+    if (dateTo) params.set("dateTo", dateTo);
 
     setLoading(true);
     setError("");
@@ -182,10 +329,254 @@ export default function AdminAnalytics({ locale }: { locale: Locale }) {
       });
 
     return () => controller.abort();
-  }, [restaurantId, eventType, eventTarget, page, text.fetchError, text.migrationError]);
+  }, [restaurantId, eventType, eventTarget, dateFrom, dateTo, dateRangeInvalid, page, text.fetchError, text.invalidDateRange, text.migrationError]);
+
+  async function exportPdf() {
+    setExporting(true);
+    setError("");
+
+    try {
+      const params = new URLSearchParams({ page: "0", export: "1" });
+      if (restaurantId) params.set("restaurantId", restaurantId);
+      if (eventType) params.set("eventType", eventType);
+      if (eventTarget) params.set("eventTarget", eventTarget);
+      if (dateFrom) params.set("dateFrom", dateFrom);
+      if (dateTo) params.set("dateTo", dateTo);
+
+      const loadPage = async (pageNumber: number) => {
+        params.set("page", String(pageNumber));
+        const response = await fetch(`/api/admin/analytics?${params}`, { cache: "no-store" });
+        const result = await response.json() as AnalyticsResponse;
+        if (!response.ok) {
+          throw new Error(result.error?.includes("تحتاج إلى تحديث التحليلات")
+            ? text.migrationError
+            : result.error ?? text.fetchError);
+        }
+        return result;
+      };
+
+      const firstPage = await loadPage(0);
+      const reportEvents = [...(firstPage.events ?? [])];
+      const pageCount = Math.ceil((firstPage.total ?? 0) / (firstPage.pageSize ?? exportPageSize));
+      for (let pageNumber = 1; pageNumber < pageCount; pageNumber += 1) {
+        const nextPage = await loadPage(pageNumber);
+        reportEvents.push(...(nextPage.events ?? []));
+      }
+
+      const report: AnalyticsReport = {
+        events: reportEvents,
+        restaurants: firstPage.restaurants ?? restaurants,
+        dateFrom,
+        dateTo,
+        restaurantId,
+        eventType,
+        eventTarget,
+        createdAt: new Date().toISOString(),
+      };
+      const [{ jsPDF }, { autoTable }, regularFont, boldFont] = await Promise.all([
+        import("jspdf"),
+        import("jspdf-autotable"),
+        loadPdfFont("/fonts/IBMPlexSansArabic-Regular.ttf"),
+        loadPdfFont("/fonts/IBMPlexSansArabic-Bold.ttf"),
+      ]);
+      const document = new jsPDF({ orientation: "landscape", unit: "mm", format: "a4" });
+      const fontName = "IBMPlexSansArabic";
+      document.addFileToVFS("IBMPlexSansArabic-Regular.ttf", regularFont);
+      document.addFileToVFS("IBMPlexSansArabic-Bold.ttf", boldFont);
+      document.addFont("IBMPlexSansArabic-Regular.ttf", fontName, "normal");
+      document.addFont("IBMPlexSansArabic-Bold.ttf", fontName, "bold");
+      document.setFont(fontName, "normal");
+      document.setR2L(locale === "ar");
+
+      const allRestaurantsLabel = text.allRestaurants;
+      const restaurant = report.restaurants.find((item) => item.id === report.restaurantId);
+      const reportDate = report.dateFrom && report.dateTo
+        ? `${report.dateFrom} – ${report.dateTo}`
+        : report.dateFrom || report.dateTo || text.filterAll;
+      const filters = [
+        [text.reportDate, reportDate],
+        [text.restaurant, restaurant ? getRestaurantName(restaurant, locale) : allRestaurantsLabel],
+        [text.interactionType, eventTypes.find((item) => item.value === report.eventType)?.[locale] ?? text.allTypes],
+        [text.target, report.eventTarget ? getTargetLabel(report.eventTarget, locale) : text.allTargets],
+        [text.reportGenerated, formatPdfTimestamp(report.createdAt)],
+      ];
+      const margin = 12;
+      const textX = locale === "ar" ? document.internal.pageSize.getWidth() - margin : margin;
+      const textAlign = locale === "ar" ? "right" : "left";
+      const bidiTextOptions = {
+        isInputVisual: false,
+        isInputRtl: false,
+        isSymmetricSwapping: false,
+      };
+      document.setFontSize(18);
+      document.setFont(fontName, "bold");
+      document.setR2L(false);
+      const brand = "MenU | MenuJo";
+      document.text(brand, locale === "ar" ? textX - document.getTextWidth(brand) : textX, 15);
+      document.setR2L(locale === "ar");
+      const pdfTitle = preparePdfText(text.title, locale);
+      document.text(
+        pdfTitle,
+        locale === "ar" ? textX - document.getTextWidth(pdfTitle) : textX,
+        24,
+        locale === "ar" ? bidiTextOptions : undefined,
+      );
+      document.setFontSize(13);
+      const totalLabel = `${preparePdfText(text.summary, locale)}:`;
+      const totalValue = String(report.events.length);
+      if (locale === "ar") {
+        document.setFont(fontName, "bold");
+        document.setR2L(true);
+        const totalLabelWidth = document.getTextWidth(totalLabel);
+        document.text(totalLabel, textX - totalLabelWidth, 34, bidiTextOptions);
+        document.setR2L(false);
+        const totalValueRight = textX - totalLabelWidth - 7;
+        document.text(totalValue, totalValueRight - document.getTextWidth(totalValue), 34);
+      } else {
+        document.setFont(fontName, "bold");
+        document.setR2L(false);
+        document.text(`${totalLabel} ${totalValue}`, textX, 34);
+      }
+
+      document.setFont(fontName, "normal");
+      document.setFontSize(9);
+      filters.forEach(([label, value], index) => {
+        const y = 42 + index * 6;
+        if (locale === "ar") {
+          document.setR2L(true);
+          const labelWithColon = `${preparePdfText(label, locale)}:`;
+          const labelWidth = document.getTextWidth(labelWithColon);
+          document.text(labelWithColon, textX - labelWidth, y, bidiTextOptions);
+          const valueX = textX - document.getTextWidth(labelWithColon) - 5;
+          const pdfValue = preparePdfText(value, locale);
+          const valueIsNumeric = /^[0-9\s:.,/|–—-]+$/.test(value);
+          document.setR2L(!valueIsNumeric);
+          document.text(pdfValue, valueX - document.getTextWidth(pdfValue), y, bidiTextOptions);
+        } else {
+          document.setR2L(false);
+          document.text(`${label}: ${value}`, textX, y);
+        }
+      });
+      document.setR2L(locale === "ar");
+
+      const dailyCounts = new Map<string, Counts>();
+      report.events.forEach((event) => {
+        const date = getAmmanDate(event.created_at);
+        const counts = dailyCounts.get(date) ?? { ...emptyCounts };
+        counts[event.event_type] += 1;
+        dailyCounts.set(date, counts);
+      });
+      const summaryHeaders = [
+        text.date,
+        ...eventTypes.map((item) => item[locale]),
+        text.dailyTotal,
+      ];
+      const summaryRows = [...dailyCounts.entries()]
+        .sort(([firstDate], [secondDate]) => secondDate.localeCompare(firstDate))
+        .map(([date, counts]) => {
+          const dailyTotal = eventTypes.reduce((sum, item) => sum + counts[item.value], 0);
+          const values = [
+            formatDailySummaryDate(date, locale),
+            ...eventTypes.map((item) => String(counts[item.value])),
+            String(dailyTotal),
+          ];
+          const displayedValues = locale === "ar"
+            ? values.reverse().map((value) => /^[0-9/-]+$/.test(value) ? reverseForRtlPdf(value) : value)
+            : values;
+          return displayedValues.map((value) => preparePdfText(value, locale));
+        });
+      const displayedSummaryHeaders = locale === "ar" ? [...summaryHeaders].reverse() : summaryHeaders;
+      const dailySummaryTitle = preparePdfText(text.dailySummary, locale);
+      document.setFont(fontName, "bold");
+      document.setFontSize(12);
+      document.setR2L(locale === "ar");
+      document.text(
+        dailySummaryTitle,
+        locale === "ar" ? textX - document.getTextWidth(dailySummaryTitle) : textX,
+        76,
+        locale === "ar" ? bidiTextOptions : undefined,
+      );
+      const dailySummaryStart = 81;
+      let summaryFinalY = dailySummaryStart;
+      autoTable(document, {
+        head: [displayedSummaryHeaders.map((label) => preparePdfText(label, locale))],
+        body: summaryRows,
+        startY: dailySummaryStart,
+        margin: { left: margin, right: margin, bottom: margin },
+        theme: "grid",
+        styles: {
+          font: fontName,
+          fontSize: 7,
+          cellPadding: 1.5,
+          overflow: "linebreak",
+          halign: textAlign,
+        },
+        headStyles: { fillColor: [241, 245, 249], textColor: [15, 23, 42], fontStyle: "bold" },
+        didDrawPage: ({ cursor }) => {
+          summaryFinalY = cursor?.y ?? summaryFinalY;
+        },
+      });
+
+      const columns = [
+        { key: "restaurant", label: text.restaurant },
+        { key: "eventType", label: text.interactionType },
+        ...(report.events.some((event) => event.event_target) ? [{ key: "target", label: text.target }] : []),
+        { key: "dateTime", label: text.dateAndTime },
+      ];
+      const displayedColumns = locale === "ar" ? [...columns].reverse() : columns;
+      const rows = report.events.map((event) => {
+        const restaurantOption = report.restaurants.find((item) => item.id === event.restaurant_id);
+        const values: Record<string, string> = {
+          restaurant: restaurantOption ? getRestaurantName(restaurantOption, locale) : text.restaurantFallback,
+          eventType: getEventLabel(event.event_type, locale),
+          target: getTargetLabel(event.event_target, locale),
+          dateTime: formatPdfEventDateTime(event.created_at, locale),
+        };
+        return displayedColumns.map((column) => values[column.key]);
+      });
+
+      let detailsTitleY = summaryFinalY + 9;
+      if (detailsTitleY + 12 > document.internal.pageSize.getHeight() - margin) {
+        document.addPage();
+        detailsTitleY = margin + 6;
+      }
+      const detailsTitle = preparePdfText(text.detailsTitle, locale);
+      document.setFont(fontName, "bold");
+      document.setFontSize(12);
+      document.setR2L(locale === "ar");
+      document.text(
+        detailsTitle,
+        locale === "ar" ? textX - document.getTextWidth(detailsTitle) : textX,
+        detailsTitleY,
+        locale === "ar" ? bidiTextOptions : undefined,
+      );
+
+      autoTable(document, {
+        head: [displayedColumns.map((column) => preparePdfText(column.label, locale))],
+        body: rows.map((row) => row.map((value) => preparePdfText(value ?? "", locale))),
+        startY: detailsTitleY + 6,
+        margin: { left: margin, right: margin, bottom: margin },
+        theme: "grid",
+        styles: {
+          font: fontName,
+          fontSize: 8,
+          cellPadding: 2,
+          overflow: "linebreak",
+          halign: textAlign,
+        },
+        headStyles: { fillColor: [241, 245, 249], textColor: [15, 23, 42], fontStyle: "bold" },
+      });
+      document.save(`menujo-analytics-${report.dateFrom || "all"}-${report.dateTo || "all"}.pdf`);
+    } catch (requestError: unknown) {
+      setError(requestError instanceof Error ? requestError.message : text.fetchError);
+    } finally {
+      setExporting(false);
+    }
+  }
 
   const selectedRestaurant = restaurants.find((restaurant) => restaurant.id === restaurantId);
   const pageCount = Math.max(1, Math.ceil(total / pageSize));
+  const showTargetColumn = events.some((event) => event.event_target);
 
   return (
     <main className="mx-auto max-w-6xl px-4 pb-10 pt-6 sm:px-6 sm:pb-16 sm:pt-10" dir={locale === "ar" ? "rtl" : "ltr"}>
@@ -196,7 +587,7 @@ export default function AdminAnalytics({ locale }: { locale: Locale }) {
       </header>
 
       <section className="rounded-3xl border border-white/10 bg-slate-800/70 p-4 sm:p-5">
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 sm:gap-3">
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5 sm:gap-3">
           <label className="col-span-2 grid min-w-0 gap-1.5 text-sm font-medium text-slate-200 sm:col-span-1 sm:gap-2">
             {text.restaurant}
             <select
@@ -243,6 +634,56 @@ export default function AdminAnalytics({ locale }: { locale: Locale }) {
               {eventTargets.map((item) => <option key={item.value} value={item.value}>{item[locale]}</option>)}
             </select>
           </label>
+          <label className="grid min-w-0 gap-1.5 text-sm font-medium text-slate-200 sm:gap-2">
+            {text.dateFrom}
+            <input
+              type="date"
+              value={dateFrom}
+              max={dateTo || undefined}
+              onChange={(event) => {
+                setDateFrom(event.target.value);
+                setPage(0);
+              }}
+              className={fieldClass}
+            />
+          </label>
+          <label className="grid min-w-0 gap-1.5 text-sm font-medium text-slate-200 sm:gap-2">
+            {text.dateTo}
+            <input
+              type="date"
+              value={dateTo}
+              min={dateFrom || undefined}
+              onChange={(event) => {
+                setDateTo(event.target.value);
+                setPage(0);
+              }}
+              className={fieldClass}
+            />
+          </label>
+          <div className="col-span-2 flex flex-wrap items-end gap-2 sm:col-span-3 lg:col-span-5">
+            <button
+              type="button"
+              onClick={() => {
+                setRestaurantId("");
+                setEventType("");
+                setEventTarget("");
+                setDateFrom("");
+                setDateTo("");
+                setPage(0);
+              }}
+              className="rounded-xl border border-white/10 px-4 py-2.5 text-sm text-slate-200 transition hover:border-white/25"
+            >
+              {text.clearFilters}
+            </button>
+            <button
+              type="button"
+              onClick={() => void exportPdf()}
+              disabled={loading || exporting || total === 0 || dateRangeInvalid}
+              className="rounded-xl bg-amber-400 px-4 py-2.5 text-sm font-bold text-slate-950 transition hover:bg-amber-300 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {exporting ? text.exporting : text.exportPdf}
+            </button>
+          </div>
         </div>
       </section>
 
@@ -293,8 +734,8 @@ export default function AdminAnalytics({ locale }: { locale: Locale }) {
                   <tr>
                     <th scope="col" className="px-3 py-3 font-medium sm:px-5">{text.restaurant}</th>
                     <th scope="col" className="px-3 py-3 font-medium sm:px-5">{text.interactionType}</th>
-                    <th scope="col" className="px-3 py-3 font-medium sm:px-5">{text.target}</th>
-                    <th scope="col" className="px-3 py-3 font-medium sm:px-5">{text.time}</th>
+                    {showTargetColumn && <th scope="col" className="px-3 py-3 font-medium sm:px-5">{text.target}</th>}
+                    <th scope="col" className="px-3 py-3 font-medium sm:px-5">{text.dateAndTime}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-white/[0.07]">
@@ -304,8 +745,8 @@ export default function AdminAnalytics({ locale }: { locale: Locale }) {
                       <tr key={event.id}>
                         <td className="px-3 py-3 font-medium text-white sm:px-5">{restaurant ? getRestaurantName(restaurant, locale) : text.restaurantFallback}</td>
                         <td className="px-3 py-3 text-slate-200 sm:px-5">{getEventLabel(event.event_type, locale)}</td>
-                        <td className="px-3 py-3 text-slate-300 sm:px-5">{getTargetLabel(event.event_target, locale)}</td>
-                        <td className="whitespace-nowrap px-3 py-3 text-slate-300 sm:px-5" dir="ltr">{formatEventTime(event.created_at, locale)}</td>
+                        {showTargetColumn && <td className="px-3 py-3 text-slate-300 sm:px-5">{getTargetLabel(event.event_target, locale)}</td>}
+                        <td className="whitespace-nowrap px-3 py-3 text-slate-300 sm:px-5">{formatEventDateTime(event.created_at, locale)}</td>
                       </tr>
                     );
                   })}
@@ -338,6 +779,7 @@ export default function AdminAnalytics({ locale }: { locale: Locale }) {
           </p>
         )}
       </section>
+
     </main>
   );
 }

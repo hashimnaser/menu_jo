@@ -10,7 +10,9 @@ import type { Locale } from "@/lib/i18n";
 export default function Brand({ locale = "ar", onBack }: { locale?: Locale; onBack?: () => void }) {
   const pathname = usePathname();
   const pathSegments = pathname.split("/").filter(Boolean);
-  const isRestaurantPage = pathSegments.length === 1 && pathSegments[0] !== "admin";
+  const isDirectoryPage = pathname === "/about" || pathname === "/explore";
+  const isRestaurantPage =
+    pathSegments.length === 1 && pathSegments[0] !== "admin" && !isDirectoryPage;
   const restaurantSlug = isRestaurantPage ? pathSegments[0] : null;
 
   useEffect(() => {
@@ -34,10 +36,10 @@ export default function Brand({ locale = "ar", onBack }: { locale?: Locale; onBa
           >
             <span aria-hidden="true" className="text-xl">{locale === "ar" ? "→" : "←"}</span>
           </button>
-        ) : isRestaurantPage ? (
+        ) : isRestaurantPage || isDirectoryPage ? (
           <Link
             href="/"
-            aria-label={locale === "ar" ? "العودة إلى المطاعم" : "Back to restaurants"}
+            aria-label={locale === "ar" ? "العودة إلى الصفحة الرئيسية" : "Back to home"}
             className="grid h-10 w-10 touch-manipulation shrink-0 place-items-center rounded-full border border-white/10 bg-surface text-ink/80 transition-colors duration-100 active:scale-95 hover:border-turmeric/50 hover:text-turmeric sm:h-11 sm:w-11"
           >
             <span aria-hidden="true" className="text-xl">{locale === "ar" ? "→" : "←"}</span>
@@ -54,7 +56,7 @@ export default function Brand({ locale = "ar", onBack }: { locale?: Locale; onBa
             Men<span className="text-turmeric">U</span>
           </span>
         </Link>
-        {isRestaurantPage && (
+        {(isRestaurantPage || isDirectoryPage) && (
           <LanguageSwitcher
             locale={locale}
             variant="header"

@@ -1,4 +1,5 @@
 import Explore from "@/components/Explore";
+import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import type { Restaurant } from "@/lib/data";
 import { getLocale, localizedValue } from "@/lib/i18n";
@@ -157,13 +158,13 @@ export default async function Home() {
                 ? "تصفّح الوجبات والأسعار المحدثة، واطلب مباشرة بكل سهولة."
                 : "Find nearby restaurants, browse menus and prices, and choose what you’re craving today."}
             </p>
-            <a
-              href="#restaurants"
+            <Link
+              href="/explore"
               className="mt-6 inline-flex items-center gap-2 rounded-full bg-turmeric px-5 py-3 font-bold text-[#241300] shadow-lg shadow-turmeric/20 transition hover:-translate-y-0.5 hover:bg-[#FFB52E]"
             >
               {locale === "ar" ? "تصفّح المطاعم" : "Explore restaurants"}
               <span aria-hidden="true">{locale === "ar" ? "←" : "→"}</span>
-            </a>
+            </Link>
           </div>
         </div>
 
@@ -175,8 +176,11 @@ export default async function Home() {
           <Explore restaurants={restaurants} coordinatesAvailable={!coordinatesUnavailable} locale={locale} />
         </div>
       </section>
-      <footer id="about" className="mx-auto max-w-6xl px-5 pb-8 pt-4 text-center text-xs text-ink/45 sm:px-8">
-        {locale === "ar" ? "MenU — اكتشف الطعم اللي بتحبه." : "MenU — Discover the flavors you love."}
+      <footer className="mx-auto flex max-w-6xl flex-col items-center justify-between gap-3 px-5 pb-8 pt-4 text-center text-xs text-ink/45 sm:flex-row sm:px-8 sm:text-start">
+        <span>{locale === "ar" ? "MenU — اكتشف الطعم اللي بتحبه." : "MenU — Discover the flavors you love."}</span>
+        <Link href="/about" className="font-semibold text-turmeric transition hover:text-[#FFB52E]">
+          {locale === "ar" ? "عن الموقع" : "About"}
+        </Link>
       </footer>
     </main>
   );

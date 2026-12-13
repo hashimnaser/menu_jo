@@ -1,6 +1,7 @@
 "use client";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import dynamic from "next/dynamic";
 import type { Restaurant } from "@/lib/data";
 import { calculateDistance } from "@/lib/distance";
@@ -18,17 +19,75 @@ const RestaurantMap = dynamic(() => import("@/components/RestaurantMap"), {
   ),
 });
 
+type SortOrder = "default" | "nearest" | "rating" | "newest" | "alphabetical";
+type PriceTier = "all" | "economy" | "mid" | "high";
+type RestaurantLocation = { city: string; area: string };
+
+const serviceOptions = [
+  { value: "delivery", ar: "توصيل", en: "Delivery" },
+  { value: "takeaway", ar: "استلام", en: "Takeaway" },
+  { value: "dine_in", ar: "محلي", en: "Dine-in" },
+] as const;
+
+function getRestaurantLocations(restaurant: Restaurant, locale: Locale): RestaurantLocation[] {
+  const branchLocations = (restaurant.branches ?? [])
+    .map((branch) => ({
+      city: (locale === "ar" ? branch.city : branch.cityEn)?.trim() ?? "",
+      area: (locale === "ar" ? branch.area : branch.areaEn)?.trim() ?? "",
+    }))
+    .filter((location) => location.city || location.area);
+  if (branchLocations.length) return branchLocations;
+
+  const city = (locale === "ar" ? restaurant.city : restaurant.cityEn ?? restaurant.city)?.trim() ?? "";
+  const area = (locale === "ar" ? restaurant.area : restaurant.areaEn)?.trim() ?? "";
+  return city || area ? [{ city, area }] : [];
+}
+
+function getRestaurantCategoryLabels(restaurant: Restaurant): string[] {
+  return [...(restaurant.restaurantCategories ?? []), ...(restaurant.cuisine ?? [])]
+    .filter((value): value is string => typeof value === "string" && Boolean(value.trim()));
+}
+
+function getMenuCategories(restaurant: Restaurant) {
+  return (restaurant.categories ?? []).map((category) => ({
+    ...category,
+    items: Array.isArray(category.items) ? category.items : [],
+  }));
+}
+
+function getPriceTier(restaurant: Restaurant): Exclude<PriceTier, "all"> | null {
+  const range = getPriceRange(getMenuCategories(restaurant), restaurant.priceRangeMin, restaurant.priceRangeMax);
+  if (!range) return null;
+  const midpoint = (range.minimum + range.maximum) / 2;
+  if (midpoint <= 5) return "economy";
+  if (midpoint <= 10) return "mid";
+  return "high";
+}
+
 export default function Explore({
   restaurants,
   coordinatesAvailable,
   locale,
+  fullPage = false,
 }: {
   restaurants: Restaurant[];
   coordinatesAvailable: boolean;
   locale: Locale;
+  fullPage?: boolean;
 }) {
+  const pathname = usePathname();
+  const showMap = !fullPage && pathname === "/";
   const [q, setQ] = useState("");
   const [browseCategory, setBrowseCategory] = useState<RestaurantCategoryId | null>(null);
+  const [advancedFiltersOpen, setAdvancedFiltersOpen] = useState(false);
+  const [selectedCategories, setSelectedCategories] = useState<string[]>([]);
+  const [selectedCity, setSelectedCity] = useState("");
+  const [selectedArea, setSelectedArea] = useState("");
+  const [openNowOnly, setOpenNowOnly] = useState(false);
+  const [selectedServices, setSelectedServices] = useState<string[]>([]);
+  const [priceTier, setPriceTier] = useState<PriceTier>("all");
+  const [sortOrder, setSortOrder] = useState<SortOrder>("default");
+  const [currentTime, setCurrentTime] = useState(() => new Date());
   const browseDragStart = useRef<{ x: number; scrollLeft: number; pointerId: number; moved: boolean } | null>(null);
   const suppressBrowseClick = useRef(false);
   const [userLocation, setUserLocation] = useState<{ latitude: number; longitude: number } | null>(null);
@@ -36,6 +95,12 @@ export default function Explore({
   const [locationMessage, setLocationMessage] = useState("");
   const [locationRequested, setLocationRequested] = useState(false);
   const [lastVisitedSlug, setLastVisitedSlug] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!fullPage) return;
+    const interval = window.setInterval(() => setCurrentTime(new Date()), 60_000);
+    return () => window.clearInterval(interval);
+  }, [fullPage]);
 
   useEffect(() => {
     try {
@@ -46,33 +111,78 @@ export default function Explore({
   }, []);
 
   const searchableRestaurants = useMemo(
-    () =>
-      restaurants.map((restaurant) => ({
-        restaurant,
-        searchText: norm([
+    () => restaurants.map((restaurant) => {
+      const categories = restaurant.categories ?? [];
+      const searchValues = [
           restaurant.name,
           restaurant.nameEn,
           restaurant.tagline,
           restaurant.taglineEn,
           restaurant.city,
-          ...(restaurant.restaurantCategories ?? []),
-          ...restaurant.cuisine,
+          ...getRestaurantCategoryLabels(restaurant),
           ...(restaurant.cuisineEn ?? []),
-          ...restaurant.categories.flatMap((category) => [
+          ...categories.flatMap((category) => [
             category.title,
             category.titleEn,
-            ...category.items.flatMap((item) => [item.name, item.nameEn, item.desc, item.descEn]),
+            ...(category.items ?? []).flatMap((item) => [
+              item.name,
+              item.nameEn,
+              item.desc,
+              item.descEn,
+              ...(item.tags ?? []),
+            ]),
           ]),
-        ].join(" ")),
-      })),
+        ].filter((value): value is string => typeof value === "string");
+      return { restaurant, searchText: norm(searchValues.join(" ")) };
+    }),
     [restaurants],
   );
+
+  const categoryOptions = useMemo(() => {
+    const options = new Map<string, string>();
+    for (const restaurant of restaurants) {
+      for (const label of getRestaurantCategoryLabels(restaurant)) {
+        const key = norm(label);
+        if (key && !options.has(key)) options.set(key, label);
+      }
+    }
+    return [...options.entries()].map(([key, label]) => ({ key, label }));
+  }, [restaurants]);
+
+  const locationOptions = useMemo(() => {
+    const options = new Map<string, RestaurantLocation>();
+    for (const restaurant of restaurants) {
+      for (const location of getRestaurantLocations(restaurant, locale)) {
+        const key = norm(location.city);
+        if (key && !options.has(key)) options.set(key, location);
+      }
+    }
+    return [...options.entries()].map(([key, location]) => ({ key, ...location }));
+  }, [restaurants, locale]);
+
+  const availableAreas = useMemo(() => {
+    const areas = new Map<string, string>();
+    for (const restaurant of restaurants) {
+      for (const location of getRestaurantLocations(restaurant, locale)) {
+        if (norm(location.city) !== selectedCity || !location.area) continue;
+        const key = norm(location.area);
+        if (key && !areas.has(key)) areas.set(key, location.area);
+      }
+    }
+    return [...areas.entries()].map(([key, label]) => ({ key, label }));
+  }, [restaurants, locale, selectedCity]);
 
   const list = useMemo(() => {
     const n = norm(q);
     const filtered = searchableRestaurants.filter(({ restaurant, searchText }) =>
       (!browseCategory || restaurant.restaurantCategoryIds?.includes(browseCategory)) &&
-      (!n || searchText.includes(n)),
+      (!n || searchText.includes(n)) &&
+      (!selectedCategories.length || getRestaurantCategoryLabels(restaurant).some((label) => selectedCategories.includes(norm(label)))) &&
+      (!selectedCity || getRestaurantLocations(restaurant, locale).some((location) => norm(location.city) === selectedCity)) &&
+      (!selectedArea || getRestaurantLocations(restaurant, locale).some((location) => norm(location.city) === selectedCity && norm(location.area) === selectedArea)) &&
+      (!openNowOnly || getOpeningStatus(restaurant.workingHours, restaurant.isOpenNow, currentTime).isOpen === true) &&
+      (!selectedServices.length || (restaurant.serviceTypes ?? []).some((service) => selectedServices.includes(service))) &&
+      (priceTier === "all" || getPriceTier(restaurant) === priceTier),
     );
 
     const withDistances = filtered.map(({ restaurant }) => ({
@@ -80,22 +190,55 @@ export default function Explore({
       distance: userLocation ? getDistance(userLocation, restaurant) : null,
     }));
 
-    if (userLocation) {
+    const effectiveSort = fullPage ? sortOrder : userLocation ? "nearest" : "default";
+    if (effectiveSort === "nearest" && userLocation) {
       withDistances.sort((a, b) => {
         if (a.distance === null) return b.distance === null ? 0 : 1;
         if (b.distance === null) return -1;
         return a.distance - b.distance;
       });
+    } else if (effectiveSort === "rating") {
+      withDistances.sort((a, b) => {
+        const ratingA = (a.restaurant.reviewCount ?? 0) > 0 ? a.restaurant.averageRating ?? -1 : -1;
+        const ratingB = (b.restaurant.reviewCount ?? 0) > 0 ? b.restaurant.averageRating ?? -1 : -1;
+        return ratingB - ratingA;
+      });
+    } else if (effectiveSort === "newest") {
+      withDistances.sort((a, b) => {
+        const dateA = Date.parse(a.restaurant.createdAt ?? "");
+        const dateB = Date.parse(b.restaurant.createdAt ?? "");
+        return (Number.isFinite(dateB) ? dateB : 0) - (Number.isFinite(dateA) ? dateA : 0);
+      });
+    } else if (effectiveSort === "alphabetical") {
+      withDistances.sort((a, b) => a.restaurant.name.localeCompare(b.restaurant.name, locale));
     }
 
-    const lastVisitedIndex = withDistances.findIndex(({ restaurant }) => restaurant.slug === lastVisitedSlug);
-    if (lastVisitedIndex > 0) {
-      const [lastVisited] = withDistances.splice(lastVisitedIndex, 1);
-      withDistances.unshift(lastVisited);
+    if (effectiveSort === "default" || (!fullPage && effectiveSort === "nearest")) {
+      const lastVisitedIndex = withDistances.findIndex(({ restaurant }) => restaurant.slug === lastVisitedSlug);
+      if (lastVisitedIndex > 0) {
+        const [lastVisited] = withDistances.splice(lastVisitedIndex, 1);
+        withDistances.unshift(lastVisited);
+      }
     }
 
     return withDistances;
-  }, [q, browseCategory, searchableRestaurants, userLocation, lastVisitedSlug]);
+  }, [
+    q,
+    browseCategory,
+    searchableRestaurants,
+    userLocation,
+    lastVisitedSlug,
+    selectedCategories,
+    selectedCity,
+    selectedArea,
+    openNowOnly,
+    selectedServices,
+    priceTier,
+    sortOrder,
+    currentTime,
+    locale,
+    fullPage,
+  ]);
   const nearestRestaurantSlug = userLocation
     ? list.find(({ distance }) => distance !== null)?.restaurant.slug
     : undefined;
@@ -141,6 +284,22 @@ export default function Explore({
     );
   }, [locale]);
 
+  const resetFilters = () => {
+    setQ("");
+    setBrowseCategory(null);
+    setSelectedCategories([]);
+    setSelectedCity("");
+    setSelectedArea("");
+    setOpenNowOnly(false);
+    setSelectedServices([]);
+    setPriceTier("all");
+    setSortOrder("default");
+    setUserLocation(null);
+    setLocationStatus("idle");
+    setLocationMessage("");
+    setLocationRequested(false);
+  };
+
   return (
     <section>
       <label className="search-box flex items-center gap-3 rounded-2xl border border-ink/10 bg-surface p-2.5 shadow-lg shadow-black/20 transition focus-within:border-turmeric/50 focus-within:shadow-xl focus-within:shadow-black/30">
@@ -154,7 +313,9 @@ export default function Explore({
           value={q}
           onChange={(e) => setQ(e.target.value)}
           type="search"
-          placeholder={locale === "ar" ? "ابحث عن مطعم" : "Search for a restaurant"}
+          placeholder={fullPage
+            ? locale === "ar" ? "ابحث عن مطعم أو صنف مثل شاورما أو برجر" : "Search restaurants or dishes"
+            : locale === "ar" ? "ابحث عن مطعم" : "Search for a restaurant"}
           aria-label={locale === "ar" ? "ابحث عن مطعم أو وجبة" : "Search restaurants or dishes"}
           className="min-w-0 flex-1 bg-transparent py-3 text-base text-ink outline-none placeholder:text-ink/40 sm:text-lg"
         />
@@ -165,7 +326,191 @@ export default function Explore({
         )}
       </label>
 
-      <div className="mt-5 flex min-w-0 items-center gap-3">
+      {fullPage && (
+        <div className="mt-3 rounded-2xl border border-ink/10 bg-surface p-3 shadow-lg shadow-black/10 sm:p-4">
+          <div className="flex flex-wrap items-center gap-2">
+            <div
+              role="group"
+              aria-label={locale === "ar" ? "تصفية سريعة حسب فئة الطعام" : "Quick filter by food category"}
+              className="browse-category-scroll flex min-w-0 flex-1 touch-pan-x gap-2 overflow-x-auto overscroll-x-contain py-1"
+            >
+              {[null, ...restaurantCategories.map((category) => category.id)].map((categoryId) => (
+                <button
+                  key={categoryId ?? "all"}
+                  type="button"
+                  onClick={() => setBrowseCategory(categoryId)}
+                  aria-pressed={browseCategory === categoryId}
+                  className={`shrink-0 touch-manipulation rounded-full px-3 py-1.5 text-xs font-semibold transition-colors ${
+                    browseCategory === categoryId
+                      ? "bg-turmeric text-paper"
+                      : "bg-surface-raised text-ink/70 hover:text-ink"
+                  }`}
+                >
+                  {categoryId === null
+                    ? locale === "ar" ? "الكل" : "All"
+                    : restaurantCategories.find((category) => category.id === categoryId)?.[locale === "ar" ? "ar" : "en"]}
+                </button>
+              ))}
+            </div>
+            <button
+              type="button"
+              aria-pressed={openNowOnly}
+              onClick={() => setOpenNowOnly((current) => !current)}
+              className={`inline-flex shrink-0 items-center gap-2 rounded-full px-3 py-2 text-xs font-semibold transition ${
+                openNowOnly ? "bg-emerald-500/15 text-emerald-300" : "bg-surface-raised text-ink/70 hover:text-ink"
+              }`}
+            >
+              <span aria-hidden="true" className={`h-2 w-2 rounded-full ${openNowOnly ? "bg-emerald-400" : "bg-ink/30"}`} />
+              {locale === "ar" ? "مفتوح الآن" : "Open now"}
+            </button>
+          </div>
+
+          <div className="mt-2 border-t border-ink/10 pt-2">
+            <button
+              type="button"
+              aria-expanded={advancedFiltersOpen}
+              aria-controls="explore-advanced-filters"
+              onClick={() => setAdvancedFiltersOpen((current) => !current)}
+              className="inline-flex items-center gap-2 rounded-xl px-2 py-2 text-sm font-semibold text-ink/75 transition hover:bg-surface-raised hover:text-ink"
+            >
+              <svg aria-hidden="true" viewBox="0 0 20 20" className="h-4 w-4 fill-none stroke-current" strokeWidth="1.7">
+                <path d="M3 5h14M5.5 10h9M8 15h4" strokeLinecap="round" />
+              </svg>
+              {locale === "ar" ? "فلاتر متقدمة" : "Advanced filters"}
+              <span aria-hidden="true" className={`text-xs transition-transform ${advancedFiltersOpen ? "rotate-180" : ""}`}>⌄</span>
+            </button>
+          </div>
+
+          {advancedFiltersOpen && (
+            <div id="explore-advanced-filters" className="mt-3 border-t border-ink/10 pt-3">
+              <fieldset>
+                <legend className="mb-2 text-xs font-semibold text-ink/65">
+                  {locale === "ar" ? "التصنيف / نوع المطبخ (يمكن اختيار أكثر من واحد)" : "Category / cuisine (select multiple)"}
+                </legend>
+                <div className="flex flex-wrap gap-2">
+                  {categoryOptions.length ? categoryOptions.map(({ key, label }) => {
+                    const selected = selectedCategories.includes(key);
+                    return (
+                      <button
+                        key={key}
+                        type="button"
+                        aria-pressed={selected}
+                        onClick={() => setSelectedCategories((current) =>
+                          selected ? current.filter((value) => value !== key) : [...current, key],
+                        )}
+                        className={`rounded-full px-3 py-1.5 text-xs font-medium transition ${
+                          selected
+                            ? "bg-turmeric text-[#241300]"
+                            : "bg-surface-raised text-ink/70 hover:text-ink"
+                        }`}
+                      >
+                        {label}
+                      </button>
+                    );
+                  }) : (
+                    <span className="text-xs text-ink/50">{locale === "ar" ? "لا توجد تصنيفات متاحة" : "No categories available"}</span>
+                  )}
+                </div>
+              </fieldset>
+
+              <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
+                <label className="block text-xs font-semibold text-ink/70">
+                  {locale === "ar" ? "المدينة" : "City"}
+                  <select
+                    value={selectedCity}
+                    onChange={(event) => {
+                      setSelectedCity(event.target.value);
+                      setSelectedArea("");
+                    }}
+                    className="mt-1 w-full rounded-lg border border-ink/10 bg-surface-raised px-2.5 py-2 text-sm font-normal text-ink outline-none focus:border-turmeric/60"
+                  >
+                    <option value="">{locale === "ar" ? "كل المدن" : "All cities"}</option>
+                    {[...locationOptions]
+                      .sort((a, b) => a.city.localeCompare(b.city, locale))
+                      .map(({ key, city }) => <option key={key} value={key}>{city}</option>)}
+                  </select>
+                </label>
+
+                <label className="block text-xs font-semibold text-ink/70">
+                  {locale === "ar" ? "المنطقة" : "Area"}
+                  <select
+                    value={selectedArea}
+                    onChange={(event) => setSelectedArea(event.target.value)}
+                    disabled={!selectedCity || !availableAreas.length}
+                    className="mt-1 w-full rounded-lg border border-ink/10 bg-surface-raised px-2.5 py-2 text-sm font-normal text-ink outline-none focus:border-turmeric/60 disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    <option value="">{locale === "ar" ? "كل المناطق" : "All areas"}</option>
+                    {[...availableAreas]
+                      .sort((a, b) => a.label.localeCompare(b.label, locale))
+                      .map(({ key, label }) => <option key={key} value={key}>{label}</option>)}
+                  </select>
+                </label>
+
+                <label className="block text-xs font-semibold text-ink/70">
+                  {locale === "ar" ? "نطاق السعر (د.أ)" : "Price range (JOD)"}
+                  <select
+                    value={priceTier}
+                    onChange={(event) => setPriceTier(event.target.value as PriceTier)}
+                    className="mt-1 w-full rounded-lg border border-ink/10 bg-surface-raised px-2.5 py-2 text-sm font-normal text-ink outline-none focus:border-turmeric/60"
+                  >
+                    <option value="all">{locale === "ar" ? "الكل" : "Any price"}</option>
+                    <option value="economy">{locale === "ar" ? "اقتصادي (حتى 5 د.أ)" : "Budget (up to JOD 5)"}</option>
+                    <option value="mid">{locale === "ar" ? "متوسط (5–10 د.أ)" : "Mid-range (JOD 5–10)"}</option>
+                    <option value="high">{locale === "ar" ? "مرتفع (أكثر من 10 د.أ)" : "Higher (over JOD 10)"}</option>
+                  </select>
+                </label>
+
+                <label className="block text-xs font-semibold text-ink/70">
+                  {locale === "ar" ? "ترتيب النتائج" : "Sort results"}
+                  <select
+                    value={sortOrder}
+                    onChange={(event) => {
+                      const nextOrder = event.target.value as SortOrder;
+                      setSortOrder(nextOrder);
+                      if (nextOrder === "nearest" && !userLocation) requestLocation();
+                    }}
+                    className="mt-1 w-full rounded-lg border border-ink/10 bg-surface-raised px-2.5 py-2 text-sm font-normal text-ink outline-none focus:border-turmeric/60"
+                  >
+                    <option value="default">{locale === "ar" ? "الافتراضي" : "Default"}</option>
+                    <option value="nearest">{locale === "ar" ? "الأقرب إليّ" : "Nearest to me"}</option>
+                    <option value="rating">{locale === "ar" ? "الأعلى تقييماً" : "Highest rated"}</option>
+                    <option value="newest">{locale === "ar" ? "الأحدث إضافة" : "Newest"}</option>
+                    <option value="alphabetical">{locale === "ar" ? "أبجدياً" : "Alphabetical"}</option>
+                  </select>
+                </label>
+
+                <fieldset className="col-span-2 flex flex-wrap items-center gap-1.5 sm:col-span-1">
+                  <legend className="mb-1 w-full text-xs font-semibold text-ink/70">
+                    {locale === "ar" ? "نوع الخدمة" : "Service"}
+                  </legend>
+                  {serviceOptions.map((service) => {
+                    const selected = selectedServices.includes(service.value);
+                    return (
+                      <button
+                        key={service.value}
+                        type="button"
+                        aria-pressed={selected}
+                        onClick={() => setSelectedServices((current) =>
+                          selected
+                            ? current.filter((value) => value !== service.value)
+                            : [...current, service.value],
+                        )}
+                        className={`rounded-full px-2.5 py-1.5 text-xs font-medium transition ${
+                          selected ? "bg-turmeric text-[#241300]" : "bg-surface-raised text-ink/70 hover:text-ink"
+                        }`}
+                      >
+                        {service[locale === "ar" ? "ar" : "en"]}
+                      </button>
+                    );
+                  })}
+                </fieldset>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {!fullPage && <div className="mt-5 flex min-w-0 items-center gap-3">
         <p className="shrink-0 text-sm font-medium text-ink/55">{locale === "ar" ? "تصفّح حسب:" : "Browse by:"}</p>
         <div
           role="group"
@@ -225,15 +570,34 @@ export default function Explore({
             </button>
           ))}
         </div>
-      </div>
+      </div>}
 
       <div id="nearby" className="mb-4 mt-6 flex items-center justify-between gap-3 scroll-mt-8">
-        <span className="text-sm text-ink/55" aria-live="polite">
-          {locale === "ar" ? `${list.length} ${list.length === 1 ? "مطعم" : "مطاعم"}` : `${list.length} ${list.length === 1 ? "restaurant" : "restaurants"}`}
-        </span>
+        {!fullPage && (
+          <span className="text-sm text-ink/55" aria-live="polite">
+            {locale === "ar" ? `${list.length} ${list.length === 1 ? "مطعم" : "مطاعم"}` : `${list.length} ${list.length === 1 ? "restaurant" : "restaurants"}`}
+          </span>
+        )}
+        {fullPage && (
+          <div className="flex min-w-0 items-center gap-2">
+            <span className="text-sm text-ink/55" aria-live="polite">
+              {locale === "ar" ? `${list.length} ${list.length === 1 ? "مطعم" : "مطاعم"}` : `${list.length} ${list.length === 1 ? "restaurant" : "restaurants"}`}
+            </span>
+            <button
+              type="button"
+              onClick={resetFilters}
+              className="rounded-full px-2.5 py-1.5 text-xs font-semibold text-ink/55 transition hover:bg-surface-raised hover:text-ink"
+            >
+              {locale === "ar" ? "إعادة ضبط" : "Reset"}
+            </button>
+          </div>
+        )}
         <button
           type="button"
-          onClick={requestLocation}
+          onClick={() => {
+            if (fullPage) setSortOrder("nearest");
+            requestLocation();
+          }}
           disabled={locationStatus === "loading"}
           className="inline-flex touch-manipulation items-center gap-2 rounded-full bg-turmeric px-4 py-2.5 text-sm font-bold text-paper transition-colors duration-100 active:scale-95 hover:bg-sumac disabled:cursor-wait disabled:opacity-60"
         >
@@ -262,8 +626,13 @@ export default function Explore({
       {list.length > 0 ? (
         <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {list.map(({ restaurant: r, distance }) => {
-            const itemCount = r.categories.reduce((total, category) => total + category.items.length, 0);
-            const priceRange = getPriceRange(r.categories, r.priceRangeMin, r.priceRangeMax);
+            const categories = getMenuCategories(r);
+            const itemCount = categories.reduce((total, category) => total + (category.items ?? []).length, 0);
+            const priceRange = getPriceRange(categories, r.priceRangeMin, r.priceRangeMax);
+            const areaName = locale === "en" ? r.areaEn || r.area : r.area;
+            const locationLabel = fullPage
+              ? [r.city, areaName].filter((value): value is string => Boolean(value?.trim())).join(" · ")
+              : r.city;
 
             return (
               <li key={r.slug} className="flex flex-col">
@@ -324,7 +693,7 @@ export default function Explore({
                         <svg aria-hidden="true" viewBox="0 0 20 20" className="h-4 w-4 fill-current text-sumac">
                           <path d="M10 1.8a6.2 6.2 0 0 0-6.2 6.2c0 4.5 6.2 10.2 6.2 10.2s6.2-5.7 6.2-10.2A6.2 6.2 0 0 0 10 1.8Zm0 8.5a2.3 2.3 0 1 1 0-4.6 2.3 2.3 0 0 1 0 4.6Z" />
                         </svg>
-                        <span className="truncate">{r.city}</span>
+                        <span className="truncate">{locationLabel}</span>
                       </span>
                       <span className="shrink-0 rounded-full bg-white/[0.06] px-2.5 py-1 text-xs">{locale === "ar" ? `${itemCount} أصناف` : `${itemCount} items`}</span>
                     </span>
@@ -359,12 +728,24 @@ export default function Explore({
       ) : (
         <div className="rounded-3xl border border-dashed border-ink/15 bg-surface/70 px-6 py-14 text-center">
           <span aria-hidden="true" className="text-4xl">🔎</span>
-          <p className="mt-3 font-bold">{locale === "ar" ? "ما لقينا نتائج" : "No results found"}</p>
+          <p className="mt-3 font-bold">{fullPage
+            ? locale === "ar" ? "لا توجد نتائج مطابقة" : "No matching restaurants"
+            : locale === "ar" ? "ما لقينا نتائج" : "No results found"}</p>
           <p className="mt-1 text-sm text-ink/55">{locale === "ar" ? "جرّب كلمة ثانية أو اختر فئة طعام مختلفة." : "Try another search or choose a different food category."}</p>
+          {fullPage && (
+            <button
+              type="button"
+              onClick={resetFilters}
+              className="mt-4 rounded-full bg-turmeric px-4 py-2.5 text-sm font-bold text-[#241300] transition hover:bg-[#FFB52E]"
+            >
+              {locale === "ar" ? "إعادة ضبط الفلاتر" : "Reset filters"}
+            </button>
+          )}
         </div>
       )}
 
-      <div className="mt-10">
+      {showMap && (
+        <div className="mt-10">
         <div className="mb-4">
           <h3 className="font-bold">{locale === "ar" ? "المطاعم على الخريطة" : "Restaurants on the map"}</h3>
         </div>
@@ -390,6 +771,7 @@ export default function Explore({
           </p>
         )}
       </div>
+      )}
     </section>
   );
 }

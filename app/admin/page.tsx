@@ -25,7 +25,7 @@ const cards = [
     href: "/admin/analytics",
     number: "03",
     title: "قراءات التفاعل",
-    description: "اعرف عدد نقرات أزرار كل مطعم وراجع وقت كل نقرة مع فلاتر حسب الزر.",
+    description: "فلتر قراءات التفاعل بالتاريخ والمطعم، وصدّر النتائج إلى PDF.",
     action: "عرض القراءات",
     accent: "from-violet-400/20 to-fuchsia-500/5",
     icon: "↗",

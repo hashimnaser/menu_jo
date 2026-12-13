@@ -93,7 +93,7 @@ export default function Navigation({ locale }: { locale: Locale }) {
                 <span className="flex-1">{locale === "ar" ? "الصفحة الرئيسية" : "Home"}</span>
               </Link>
               <Link
-                href="/#restaurants"
+                href="/explore"
                 onClick={() => setOpen(false)}
                 className="group flex touch-manipulation items-center gap-3 rounded-xl px-3 py-3 text-sm font-medium text-slate-200 transition-colors duration-100 hover:bg-surface-raised hover:text-ink"
               >
@@ -106,7 +106,7 @@ export default function Navigation({ locale }: { locale: Locale }) {
                 <span className="flex-1">{locale === "ar" ? "استكشف المطاعم" : "Explore restaurants"}</span>
               </Link>
               <Link
-                href="/#about"
+                href="/about"
                 onClick={() => setOpen(false)}
                 className="group flex touch-manipulation items-center gap-3 rounded-xl px-3 py-3 text-sm font-medium text-slate-200 transition-colors duration-100 hover:bg-surface-raised hover:text-ink"
               >

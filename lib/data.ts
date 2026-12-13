@@ -8,6 +8,7 @@ export type Item = {
   image?: string | null;
   price: number;
   mealType?: string;
+  tags?: string[];
 };
 export type Category = { title: string; titleEn?: string | null; items: Item[] };
 export type Branch = {
@@ -45,6 +46,7 @@ export type Restaurant = {
   isOpenNow?: boolean | null;
   priceRangeMin?: number | null;
   priceRangeMax?: number | null;
+  createdAt?: string | null;
   latitude?: number | null;
   longitude?: number | null;
   googleMapsUrl?: string | null;

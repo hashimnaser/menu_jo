@@ -5,12 +5,22 @@ import { createAdminClient } from "@/lib/supabase/admin";
 
 const BUCKET_NAME = "restaurant-images";
 const MAX_FILE_SIZE = 5 * 1024 * 1024;
+const MAX_MULTIPART_OVERHEAD = 64 * 1024;
+const STORAGE_REQUEST_TIMEOUT_MS = 30_000;
 const EXTENSIONS: Record<string, string> = {
   "image/avif": "avif",
   "image/gif": "gif",
   "image/jpeg": "jpg",
   "image/png": "png",
   "image/webp": "webp",
+};
+
+const fetchStorageWithTimeout: typeof fetch = (input, init) => {
+  const timeoutSignal = AbortSignal.timeout(STORAGE_REQUEST_TIMEOUT_MS);
+  const signal = init?.signal
+    ? AbortSignal.any([init.signal, timeoutSignal])
+    : timeoutSignal;
+  return fetch(input, { ...init, signal });
 };
 
 function getConfigurationError() {
@@ -56,6 +66,11 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: configurationError }, { status: 503 });
   }
 
+  const contentLength = Number(request.headers.get("content-length"));
+  if (contentLength > MAX_FILE_SIZE + MAX_MULTIPART_OVERHEAD) {
+    return NextResponse.json({ error: "حجم الصورة يتجاوز الحد المسموح وهو 5 ميغابايت." }, { status: 413 });
+  }
+
   try {
     const formData = await request.formData();
     const file = formData.get("file");
@@ -71,7 +86,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "حجم الصورة يتجاوز الحد المسموح وهو 5 ميغابايت." }, { status: 413 });
     }
 
-    const supabase = createAdminClient();
+    const supabase = createAdminClient(fetchStorageWithTimeout);
     await ensurePublicBucket(supabase);
 
     const path = `restaurants/${randomUUID()}.${extension}`;

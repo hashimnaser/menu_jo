@@ -224,6 +224,7 @@ export default function RestaurantEditor({
             facebook_url: string | null;
             tiktok_url: string | null;
             cover_image: string | null;
+            cover_url: string | null;
             logo: string | null;
             phone: string | null;
             whatsapp: string | null;
@@ -281,7 +282,7 @@ export default function RestaurantEditor({
           description: restaurant.description ?? "",
           priceRangeMin: restaurant.price_range_min == null ? "" : String(restaurant.price_range_min),
           priceRangeMax: restaurant.price_range_max == null ? "" : String(restaurant.price_range_max),
-          coverImage: restaurant.cover_image ?? "",
+          coverImage: restaurant.cover_url ?? restaurant.cover_image ?? "",
           logo: restaurant.logo ?? "",
           whatsapp: restaurant.whatsapp ?? "",
           instagramUrl: restaurant.instagram_url ?? "",
@@ -699,6 +700,11 @@ export default function RestaurantEditor({
         }}
         className="space-y-6"
       >
+        <div className="sticky top-0 z-30 -mx-5 border-b border-white/10 bg-slate-950/95 px-5 py-3 shadow-lg backdrop-blur sm:-mx-7 sm:flex sm:justify-end">
+          <button type="submit" disabled={loading || loadingRestaurant || uploadingImages > 0} className="w-full rounded-xl bg-amber-400 px-5 py-3 font-bold text-slate-950 disabled:cursor-wait disabled:opacity-60 sm:w-auto">
+            {loading ? (restaurantId ? "جارٍ حفظ التعديلات..." : "جارٍ الحفظ والنشر...") : (restaurantId ? "حفظ التعديلات والعودة" : "حفظ ونشر")}
+          </button>
+        </div>
         {loadingRestaurant && <p role="status" className="text-sm text-slate-300">جارٍ تحميل بيانات المطعم...</p>}
         <details className="group rounded-3xl border border-white/10 bg-slate-800/70 p-5 shadow-lg shadow-black/10 sm:p-7">
           <summary className="flex cursor-pointer list-none items-center justify-between gap-4 marker:hidden">
@@ -1080,11 +1086,6 @@ export default function RestaurantEditor({
 
         {error && <p role="alert" className="rounded-xl border border-red-400/30 bg-red-950/40 p-4 text-sm text-red-200">{error}</p>}
         {message && <p role="status" className="rounded-xl border border-emerald-400/30 bg-emerald-950/40 p-4 text-sm text-emerald-200">{message}</p>}
-        <div className="flex flex-col-reverse gap-3 sm:flex-row">
-          <button type="submit" disabled={loading || loadingRestaurant || uploadingImages > 0} className="w-full rounded-xl bg-amber-400 px-5 py-4 font-bold text-slate-950 disabled:cursor-wait disabled:opacity-60">
-            {loading ? (restaurantId ? "جارٍ حفظ التعديلات..." : "جارٍ الحفظ والنشر...") : (restaurantId ? "حفظ التعديلات" : "حفظ ونشر")}
-          </button>
-        </div>
       </form>
 
       {showUnsavedDialog && (
@@ -1148,38 +1149,51 @@ function ImageUpload({
   onUploadingChange: (uploading: boolean) => void;
 }) {
   const [uploading, setUploading] = useState(false);
+  const [uploaded, setUploaded] = useState(false);
   const [error, setError] = useState("");
-  const [preview, setPreview] = useState("");
-
-  useEffect(() => {
-    return () => {
-      if (preview) URL.revokeObjectURL(preview);
-    };
-  }, [preview]);
 
   async function upload(file?: File) {
     if (!file) return;
     setError("");
+    setUploaded(false);
+    if (file.size > 5 * 1024 * 1024) {
+      setError("حجم الصورة يتجاوز الحد المسموح وهو 5 ميغابايت.");
+      return;
+    }
+    if (!["image/avif", "image/gif", "image/jpeg", "image/png", "image/webp"].includes(file.type)) {
+      setError("صيغة الصورة غير مدعومة. استخدم PNG أو JPG أو WEBP أو GIF أو AVIF.");
+      return;
+    }
+
     setUploading(true);
     onUploadingChange(true);
-    const localPreview = URL.createObjectURL(file);
-    setPreview(localPreview);
 
     try {
       const body = new FormData();
       body.append("file", file);
-      const response = await fetch("/api/admin/restaurant-images", { method: "POST", body });
-      const result = await response.json() as { url?: string; error?: string };
-      if (!response.ok || !result.url) {
-        throw new Error(result.error ?? "تعذر رفع الصورة.");
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 40_000);
+      try {
+        const response = await fetch("/api/admin/restaurant-images", {
+          method: "POST",
+          body,
+          signal: controller.signal,
+        });
+        const result = await response.json() as { url?: string; error?: string };
+        if (!response.ok || !result.url) {
+          throw new Error(result.error ?? "تعذر رفع الصورة.");
+        }
+        onChange(result.url);
+        setUploaded(true);
+      } finally {
+        clearTimeout(timeout);
       }
-      onChange(result.url);
-      setPreview("");
-      URL.revokeObjectURL(localPreview);
     } catch (requestError) {
-      setPreview("");
-      URL.revokeObjectURL(localPreview);
-      setError(requestError instanceof Error ? requestError.message : "تعذر رفع الصورة.");
+      setError(
+        requestError instanceof DOMException && requestError.name === "AbortError"
+          ? "انتهت مهلة رفع الصورة. تحقق من اتصال الإنترنت وإعدادات تخزين الصور ثم حاول مجدداً."
+          : requestError instanceof Error ? requestError.message : "تعذر رفع الصورة.",
+      );
     } finally {
       setUploading(false);
       onUploadingChange(false);
@@ -1194,14 +1208,17 @@ function ImageUpload({
         type="url"
         lang="en"
         value={value}
-        onChange={(event) => onChange(event.target.value)}
+        onChange={(event) => {
+          setUploaded(false);
+          onChange(event.target.value);
+        }}
         placeholder="رابط الصورة أو ارفعها من جهازك"
         dir="ltr"
         className={fieldClass}
       />
       <div className="mt-3 flex flex-wrap items-center gap-3">
         <label className="inline-flex cursor-pointer items-center rounded-xl border border-amber-400/40 px-4 py-2 text-sm font-bold text-amber-300 hover:bg-amber-950/30">
-          {uploading ? "جارٍ رفع الصورة..." : "اختيار صورة من الجهاز"}
+          {uploading ? "جارٍ رفع الصورة..." : uploaded ? "تم رفع الصورة ✓" : "اختيار صورة من الجهاز"}
           <input
             type="file"
             accept="image/png,image/jpeg,image/webp,image/gif,image/avif"
@@ -1213,12 +1230,18 @@ function ImageUpload({
             className="sr-only"
           />
         </label>
-        {(preview || value) && (
+        {value && (
           <img
-            src={preview || value}
+            src={value}
             alt={`معاينة ${label}`}
+            decoding="async"
             className="h-16 w-16 rounded-xl border border-white/10 bg-slate-900 object-cover"
           />
+        )}
+        {uploaded && (
+          <span role="status" className="text-xs text-emerald-300">
+            تم رفع الصورة. احفظ بيانات المطعم لتطبيق التغيير.
+          </span>
         )}
         {uploading && <span role="status" className="text-xs text-slate-400">يتم رفع الصورة...</span>}
       </div>
