@@ -641,7 +641,7 @@ export default function Explore({
                   className="restaurant-card group flex h-full touch-manipulation flex-col overflow-hidden rounded-3xl border border-white/10 bg-slate-900/80 shadow-sm shadow-black/20 transition duration-200 active:scale-[0.99] hover:-translate-y-0.5 hover:border-turmeric/30 hover:shadow-xl hover:shadow-black/30"
                 >
                   <span className="restaurant-art relative block aspect-[2/1] shrink-0 overflow-hidden">
-                    {r.coverImage && <img src={r.coverImage} alt="" loading="lazy" className="absolute inset-0 h-full w-full object-cover" />}
+                    {r.coverImage && <img src={r.coverImage} alt={locale === "ar" ? `منيو وصورة غلاف مطعم ${r.name}${r.area ? ` - ${r.area}` : r.city ? ` - ${r.city}` : ""}${r.restaurantCategories?.[0] ? ` - ${r.restaurantCategories[0]}` : ""}` : `${r.name} restaurant menu and cover${r.areaEn || r.area ? ` - ${r.areaEn || r.area}` : r.city ? ` - ${r.city}` : ""}${r.restaurantCategories?.[0] ? ` - ${r.restaurantCategories[0]}` : ""}`} loading="lazy" className="absolute inset-0 h-full w-full object-cover" />}
                     {r.slug === lastVisitedSlug && (
                       <span className="absolute start-3 top-3 z-10 inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-slate-950/80 px-3 py-1.5 text-xs font-semibold text-white shadow-sm backdrop-blur">
                         <svg aria-hidden="true" viewBox="0 0 20 20" className="h-3.5 w-3.5 fill-none stroke-current" strokeWidth="1.7">
@@ -655,7 +655,7 @@ export default function Explore({
                   <span className="flex flex-1 flex-col p-4 sm:p-5">
                     <span className="flex items-center justify-between gap-3">
                       <span className="flex min-w-0 items-center gap-3">
-                        {r.logo && <img src={r.logo} alt="" loading="lazy" className="h-11 w-11 shrink-0 rounded-xl border border-white/10 bg-slate-800 object-cover" />}
+                        {r.logo && <img src={r.logo} alt={locale === "ar" ? `شعار مطعم ${r.name}` : `${r.name} restaurant logo`} loading="lazy" className="h-11 w-11 shrink-0 rounded-xl border border-white/10 bg-slate-800 object-cover" />}
                         <span className="min-w-0">
                           <span className="block truncate font-bold text-white">{r.name}</span>
                           <span

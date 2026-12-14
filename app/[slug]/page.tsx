@@ -16,6 +16,12 @@ import {
 } from "@/lib/restaurant-categories";
 import { getOpeningStatus, hasWorkingHours } from "@/lib/opening-hours";
 import { siteUrl } from "@/lib/seo";
+import {
+  generateRestaurantSeoDescription,
+  generateRestaurantSeoTitle,
+  resolveRestaurantSeoDescription,
+  resolveRestaurantSeoTitle,
+} from "@/lib/restaurant-seo";
 import RestaurantScrollReset from "./RestaurantScrollReset";
 import RestaurantOpeningStatus from "@/components/RestaurantOpeningStatus";
 
@@ -83,20 +89,23 @@ async function getRestaurant(slug: string, locale: Locale = "ar"): Promise<Resta
     supabase
       .from("restaurants")
       .select(
-        "id,name,name_ar,name_en,slug,description,description_en,logo,logo_url,cover_image,cover_url,rating,location,location_en,phone,whatsapp,cuisine,cuisine_en,restaurant_categories,restaurant_categories_en,working_hours,is_open_now,price_range_min,price_range_max,created_at,categories(id,name,name_en,sort_order,restaurant_id,created_at,items(id,name_ar,name_en,description_ar,description_en,price,image_url,meal_type,is_available,category_id,created_at)),branches(id,branch_name_ar,branch_name_en,address_ar,address_en,latitude,longitude,google_maps_url,phone,whatsapp,working_hours,is_open,area_id,areas(id,name_ar,name_en,slug,city_id,cities(id,name_ar,name_en,slug)))",
+        "id,name,name_ar,name_en,slug,description,description_en,logo,logo_url,cover_image,cover_url,rating,location,location_en,phone,whatsapp,cuisine,cuisine_en,restaurant_categories,restaurant_categories_en,working_hours,is_open_now,is_published,price_range_min,price_range_max,created_at,categories(id,name,name_en,sort_order,restaurant_id,created_at,items(id,name_ar,name_en,description_ar,description_en,price,image_url,meal_type,is_available,category_id,created_at)),branches(id,branch_name_ar,branch_name_en,address_ar,address_en,latitude,longitude,google_maps_url,phone,whatsapp,working_hours,is_open,area_id,areas(id,name_ar,name_en,slug,city_id,cities(id,name_ar,name_en,slug)))",
       )
       .order("sort_order", { referencedTable: "categories", ascending: true })
       .eq("slug", slug)
+      .eq("is_published", true)
       .maybeSingle(),
     supabase
       .from("restaurants")
       .select("latitude,longitude,google_maps_url")
       .eq("slug", slug)
+      .eq("is_published", true)
       .maybeSingle(),
     supabase
       .from("restaurants")
       .select("service_types,instagram_url,facebook_url,tiktok_url")
       .eq("slug", slug)
+      .eq("is_published", true)
       .maybeSingle(),
   ]);
 
@@ -153,6 +162,7 @@ async function getRestaurant(slug: string, locale: Locale = "ar"): Promise<Resta
 
   return {
     id: data.id,
+    isPublished: data.is_published,
     slug: data.slug,
     name: localizedValue(locale, data.name, data.name_en),
     nameEn: data.name_en,
@@ -228,8 +238,9 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const supabase = createClient();
   const { data: restaurant, error } = await supabase
     .from("restaurants")
-    .select("name,name_ar,name_en,description,description_en,cover_image,cover_url,location,location_en,branches(branch_name_ar,branch_name_en,address_ar,address_en,areas(name_ar,name_en,cities(name_ar,name_en)))")
+    .select("name,name_ar,name_en,description,description_en,cover_image,cover_url,location,location_en,cuisine,cuisine_en,restaurant_categories,restaurant_categories_en,seo_title,seo_description,categories(name,name_en),branches(branch_name_ar,branch_name_en,address_ar,address_en,areas(name_ar,name_en,cities(name_ar,name_en)))")
     .eq("slug", params.slug)
+    .eq("is_published", true)
     .maybeSingle();
 
   if (error) {
@@ -254,16 +265,21 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
     area ? localizedValue(locale, area.name_ar, area.name_en) : "",
   ].filter(Boolean).join(" - ");
   const location = branchLocation || localizedValue(locale, restaurant.location ?? "", restaurant.location_en);
-  const locationText = location ? ` - ${location}` : "";
-  const branchTitle = branchName && !name.includes(branchName) ? ` - ${branchName}` : "";
-  const title = locale === "ar"
-    ? `منيو وأسعار ${name}${branchTitle} | MenuJo`
-    : `Menu and Prices for ${name}${branchTitle} | MenuJo`;
-  const description = restaurant.description
-    ? localizedValue(locale, restaurant.description, restaurant.description_en)
-    : locale === "ar"
-      ? `تصفح منيو وأسعار ${name}${locationText}، وتعرّف على الأطباق وطرق التواصل وموقع المطعم عبر MenuJo.`
-      : `Browse the menu and prices for ${name}${locationText}, including dishes, contact details, and location on MenuJo.`;
+  const category = localizedValue(
+    locale,
+    restaurant.cuisine ?? restaurant.restaurant_categories?.[0] ?? restaurant.categories?.[0]?.name ?? "",
+    restaurant.cuisine_en ?? restaurant.restaurant_categories_en?.[0] ?? restaurant.categories?.[0]?.name_en,
+  ).trim();
+  const generatedTitle = generateRestaurantSeoTitle({ locale, name, branchName, location, category });
+  const title = resolveRestaurantSeoTitle(restaurant.seo_title, generatedTitle);
+  const generatedDescription = generateRestaurantSeoDescription({
+    locale,
+    name,
+    location,
+    category,
+    description: localizedValue(locale, restaurant.description ?? "", restaurant.description_en),
+  });
+  const description = resolveRestaurantSeoDescription(restaurant.seo_description, generatedDescription);
   const canonicalUrl = `/${encodeURIComponent(params.slug)}`;
   const generatedImageUrl = new URL(
     `${encodeURIComponent(params.slug)}/opengraph-image`,
@@ -283,7 +299,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
       title,
       description,
       locale: locale === "ar" ? "ar_JO" : "en_US",
-      images: [{ url: imageUrl, width: 1200, height: 630, alt: name }],
+      images: [{ url: imageUrl, width: 1200, height: 630, alt: locale === "ar" ? `منيو وصورة غلاف مطعم ${name}${location ? ` - ${location}` : ""}` : `${name} restaurant menu and cover${location ? ` - ${location}` : ""}` }],
     },
     twitter: {
       card: "summary_large_image",
@@ -399,7 +415,7 @@ export default async function MenuPage({ params }: Props) {
         <section className="mt-3 overflow-hidden rounded-[2rem] border border-white/10 bg-surface shadow-xl shadow-black/20">
           <div className="restaurant-art relative flex aspect-[2/1] items-center justify-center overflow-hidden bg-slate-950/70">
             {r.coverImage ? (
-              <img src={r.coverImage} alt="" className="absolute inset-0 z-10 h-full w-full object-cover" />
+              <img src={r.coverImage} alt={locale === "ar" ? `منيو وصورة غلاف مطعم ${r.name}${r.city ? ` - ${r.city}` : ""}${r.restaurantCategories?.[0] ? ` - ${r.restaurantCategories[0]}` : ""}` : `${r.name} restaurant menu and cover${r.city ? ` - ${r.city}` : ""}${r.restaurantCategories?.[0] ? ` - ${r.restaurantCategories[0]}` : ""}`} className="absolute inset-0 z-10 h-full w-full object-cover" />
             ) : (
               <span aria-hidden="true" className="relative z-10 text-6xl opacity-70">🍽️</span>
             )}
@@ -570,7 +586,7 @@ export default async function MenuPage({ params }: Props) {
           </div>
         </section>
 
-        <RestaurantMenu categories={r.categories} locale={locale} />
+        <RestaurantMenu categories={r.categories} locale={locale} restaurantName={r.name} />
 
         <RestaurantReviews restaurantId={r.id} locale={locale} />
       </div>

@@ -10,9 +10,9 @@ const font = IBM_Plex_Sans_Arabic({ subsets: ["arabic", "latin"], weight: ["400"
 
 export async function generateMetadata(): Promise<Metadata> {
   const locale = await getLocale();
-  const title = locale === "ar" ? "MenU | قوائم مطاعم الأردن" : "MenU | Restaurant Menus in Jordan";
+  const title = locale === "ar" ? "منيوهات وأسعار مطاعم الأردن" : "Restaurant Menus and Prices in Jordan";
   const description = locale === "ar"
-    ? "تصفح قوائم المطاعم في الأردن وابحث عن وجبتك."
+    ? "اكتشف منيوهات وأسعار مطاعم الأردن على MenuJo."
     : "Browse restaurant menus in Jordan and find your next meal.";
   return {
     metadataBase,
@@ -21,10 +21,8 @@ export async function generateMetadata(): Promise<Metadata> {
       template: "%s | MenuJo",
     },
     description,
-    alternates: { canonical: "/" },
     openGraph: {
       type: "website",
-      url: "/",
       siteName: "MenuJo",
       title,
       description,

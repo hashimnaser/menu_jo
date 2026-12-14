@@ -5,14 +5,50 @@ import { getRestaurantListings } from "@/lib/restaurant-listings";
 
 export const revalidate = 0;
 
-export async function generateMetadata(): Promise<Metadata> {
+type Props = {
+  searchParams?: Record<string, string | string[] | undefined>;
+};
+
+function getSearchParam(searchParams: Props["searchParams"], key: string): string {
+  const value = searchParams?.[key];
+  return (Array.isArray(value) ? value[0] : value)?.trim().slice(0, 80) ?? "";
+}
+
+export async function generateMetadata({ searchParams }: Props): Promise<Metadata> {
   const locale = await getLocale();
+  const cuisine = getSearchParam(searchParams, "cuisine") || getSearchParam(searchParams, "category");
+  const city = getSearchParam(searchParams, "city");
+  const area = getSearchParam(searchParams, "area");
+  const query = getSearchParam(searchParams, "q") || getSearchParam(searchParams, "search");
+  const filters = [cuisine, city, area, query].filter(Boolean);
+  const title = locale === "ar"
+    ? filters.length
+      ? `مطاعم ${[cuisine, city, area].filter(Boolean).join(" في ") || query} | MenuJo`
+      : "استكشف مطاعم الأردن حسب التصنيف والمدينة | MenuJo"
+    : filters.length
+      ? `Restaurants ${[cuisine, city, area].filter(Boolean).join(" in ") || query} | MenuJo`
+      : "Explore Restaurants by Cuisine and City in Jordan | MenuJo";
+  const description = locale === "ar"
+    ? filters.length
+      ? `اكتشف مطاعم ${[cuisine, city, area, query].filter(Boolean).join("، ")} في الأردن. تصفح المنيوهات والأسعار واختر حسب التصنيف والمدينة والمنطقة.`
+      : "ابحث عن مطاعم الأردن وصفّها حسب التصنيف والمدينة والمنطقة، وتصفح المنيوهات والأسعار قبل اختيار المطعم المناسب."
+    : filters.length
+      ? `Discover restaurants for ${[cuisine, city, area, query].filter(Boolean).join(", ")} in Jordan. Browse menus and prices by cuisine, city, and area.`
+      : "Find restaurants across Jordan and filter by cuisine, city, and area. Browse menus and prices to choose the right place.";
+
   return {
-    title: locale === "ar" ? "استكشف المطاعم في الأردن" : "Explore Restaurants in Jordan",
-    description: locale === "ar"
-      ? "ابحث عن مطاعم الأردن وصفّها حسب المنيو والتصنيف والموقع والدوام والأسعار."
-      : "Discover restaurants in Jordan and filter by menu, category, location, hours, and price.",
+    title: { absolute: title },
+    description,
     alternates: { canonical: "/explore" },
+    openGraph: {
+      type: "website",
+      url: "/explore",
+      siteName: "MenuJo",
+      title,
+      description,
+      locale: locale === "ar" ? "ar_JO" : "en_US",
+    },
+    twitter: { card: "summary", title, description },
   };
 }
 

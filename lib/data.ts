@@ -44,6 +44,7 @@ export type Restaurant = {
   reviewCount?: number;
   workingHours?: unknown;
   isOpenNow?: boolean | null;
+  isPublished?: boolean;
   priceRangeMin?: number | null;
   priceRangeMax?: number | null;
   createdAt?: string | null;

@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Explore from "@/components/Explore";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
@@ -11,6 +12,32 @@ import {
 
 export const revalidate = 0;
 
+export async function generateMetadata(): Promise<Metadata> {
+  const locale = await getLocale();
+  const title = locale === "ar"
+    ? "منيوهات وأسعار مطاعم الأردن | مطاعم عمّان وإربد | MenuJo"
+    : "Restaurant Menus and Prices in Jordan | Amman & Irbid | MenuJo";
+  const description = locale === "ar"
+    ? "تصفح منيوهات وأسعار مطاعم الأردن في عمّان وإربد، واكتشف المطاعم والأطباق وأسعارها بالدينار الأردني على MenuJo."
+    : "Explore restaurant menus and prices in Amman, Irbid, and across Jordan. Discover dishes and prices in Jordanian dinars on MenuJo.";
+
+  return {
+    title: { absolute: title },
+    description,
+    alternates: { canonical: "/" },
+    openGraph: {
+      type: "website",
+      url: "/",
+      siteName: "MenuJo",
+      title,
+      description,
+      locale: locale === "ar" ? "ar_JO" : "en_US",
+      images: [{ url: "/opengraph-image", width: 1200, height: 630, alt: "MenuJo - دليل منيوهات وأسعار مطاعم الأردن" }],
+    },
+    twitter: { card: "summary_large_image", title, description, images: ["/opengraph-image"] },
+  };
+}
+
 export default async function Home() {
   const locale = await getLocale();
   const supabase = createClient();
@@ -18,11 +45,12 @@ export default async function Home() {
     supabase
       .from("restaurants")
       .select(
-        "id,name,name_ar,name_en,slug,description,description_en,logo,logo_url,cover_image,cover_url,rating,location,location_en,phone,whatsapp,cuisine,cuisine_en,restaurant_categories,restaurant_categories_en,working_hours,is_open_now,price_range_min,price_range_max,created_at,categories(id,name,name_en,sort_order,restaurant_id,created_at,items(id,name_ar,name_en,description_ar,description_en,price,image_url,meal_type,is_available,category_id,created_at)),branches(id,branch_name_ar,branch_name_en,address_ar,address_en,latitude,longitude,google_maps_url,phone,whatsapp,working_hours,is_open,area_id,areas(id,name_ar,name_en,slug,city_id,cities(id,name_ar,name_en,slug)))",
+        "id,name,name_ar,name_en,slug,description,description_en,logo,logo_url,cover_image,cover_url,rating,location,location_en,phone,whatsapp,cuisine,cuisine_en,restaurant_categories,restaurant_categories_en,working_hours,is_open_now,is_published,price_range_min,price_range_max,created_at,categories(id,name,name_en,sort_order,restaurant_id,created_at,items(id,name_ar,name_en,description_ar,description_en,price,image_url,meal_type,is_available,category_id,created_at)),branches(id,branch_name_ar,branch_name_en,address_ar,address_en,latitude,longitude,google_maps_url,phone,whatsapp,working_hours,is_open,area_id,areas(id,name_ar,name_en,slug,city_id,cities(id,name_ar,name_en,slug)))",
       )
+      .eq("is_published", true)
       .order("sort_order", { referencedTable: "categories", ascending: true })
       .order("name"),
-    supabase.from("restaurants").select("slug,latitude,longitude,google_maps_url"),
+    supabase.from("restaurants").select("slug,latitude,longitude,google_maps_url").eq("is_published", true),
     supabase.from("reviews").select("restaurant_id,rating"),
   ]);
 
@@ -74,6 +102,7 @@ export default async function Home() {
     ]);
     return {
       id: restaurant.id,
+      isPublished: restaurant.is_published,
       slug: restaurant.slug,
       name: localizedValue(locale, restaurant.name, restaurant.name_en),
       nameEn: restaurant.name_en,

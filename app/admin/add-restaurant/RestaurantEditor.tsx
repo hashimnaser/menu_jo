@@ -9,6 +9,12 @@ import {
   type PreservedRestaurantCategory,
   type RestaurantCategoryId,
 } from "@/lib/restaurant-categories";
+import {
+  generateRestaurantSeoDescription,
+  generateRestaurantSeoTitle,
+  resolveRestaurantSeoDescription,
+  resolveRestaurantSeoTitle,
+} from "@/lib/restaurant-seo";
 
 const weekdays = [
   ["sunday", "الأحد"],
@@ -151,7 +157,7 @@ export default function RestaurantEditor({
   const [form, setForm] = useState({
     name: "", nameEn: "", slug: "", cuisine: "", cuisineEn: "", location: "", locationEn: "",
     latitude: "", longitude: "", googleMapsUrl: "",
-    description: "", priceRangeMin: "", priceRangeMax: "", coverImage: "", logo: "", whatsapp: "",
+    description: "", seoTitle: "", seoDescription: "", priceRangeMin: "", priceRangeMax: "", coverImage: "", logo: "", whatsapp: "",
     instagramUrl: "", facebookUrl: "", tiktokUrl: "",
   });
   const [selectedRestaurantCategories, setSelectedRestaurantCategories] = useState<RestaurantCategoryId[]>([]);
@@ -160,6 +166,7 @@ export default function RestaurantEditor({
   const [phones, setPhones] = useState([""]);
   const [hours, setHours] = useState<WorkingHours>({});
   const [isOpenNow, setIsOpenNow] = useState(true);
+  const [isPublished, setIsPublished] = useState(true);
   const [categories, setCategories] = useState<MenuCategory[]>([blankCategory()]);
   const [openCategories, setOpenCategories] = useState<Set<number>>(() => new Set());
   const [openItems, setOpenItems] = useState<Set<string>>(() => new Set());
@@ -230,6 +237,9 @@ export default function RestaurantEditor({
             whatsapp: string | null;
             working_hours: unknown;
             is_open_now: boolean;
+            is_published: boolean;
+            seo_title: string | null;
+            seo_description: string | null;
             categories: Array<{
               name: string;
               name_en: string | null;
@@ -280,6 +290,8 @@ export default function RestaurantEditor({
           longitude: restaurant.longitude == null ? "" : String(restaurant.longitude),
           googleMapsUrl: restaurant.google_maps_url ?? "",
           description: restaurant.description ?? "",
+          seoTitle: restaurant.seo_title ?? "",
+          seoDescription: restaurant.seo_description ?? "",
           priceRangeMin: restaurant.price_range_min == null ? "" : String(restaurant.price_range_min),
           priceRangeMax: restaurant.price_range_max == null ? "" : String(restaurant.price_range_max),
           coverImage: restaurant.cover_url ?? restaurant.cover_image ?? "",
@@ -311,6 +323,7 @@ export default function RestaurantEditor({
             : {},
         );
         setIsOpenNow(restaurant.is_open_now);
+        setIsPublished(restaurant.is_published ?? true);
         setCategories(restaurant.categories.length
           ? restaurant.categories.map((category) => ({
             name: category.name,
@@ -472,6 +485,27 @@ export default function RestaurantEditor({
     setBranches((current) => current.map((branch, i) => i === index ? { ...branch, [key]: value } : branch));
   }
 
+  const primaryBranch = branches[0];
+  const primaryArea = areas.find((area) => area.id === primaryBranch?.areaId);
+  const primaryCity = cities.find((city) => city.id === (primaryArea?.city_id ?? primaryBranch?.cityId));
+  const seoPreviewLocation = [primaryCity?.name_ar, primaryArea?.name_ar].filter(Boolean).join(" - ") || form.location.trim();
+  const seoPreviewContext = {
+    locale: "ar" as const,
+    name: form.name.trim() || "اسم المطعم",
+    branchName: primaryBranch?.branchName.trim(),
+    location: seoPreviewLocation,
+    category: form.cuisine.trim(),
+    description: form.description.trim(),
+  };
+  const seoTitlePreview = resolveRestaurantSeoTitle(
+    form.seoTitle,
+    generateRestaurantSeoTitle(seoPreviewContext),
+  );
+  const seoDescriptionPreview = resolveRestaurantSeoDescription(
+    form.seoDescription,
+    generateRestaurantSeoDescription(seoPreviewContext),
+  );
+
   function addCategory() {
     const newIndex = categories.length;
     setCategories((current) => [...current, blankCategory()]);
@@ -569,8 +603,11 @@ export default function RestaurantEditor({
       googleMapsUrl: form.googleMapsUrl.trim(),
       phones,
       whatsapp: form.whatsapp,
+      seoTitle: form.seoTitle,
+      seoDescription: form.seoDescription,
       workingHours: hours,
       isOpenNow,
+      isPublished,
       branches: branches.map((branch) => ({
         ...branch,
         latitude: branch.latitude.trim() ? Number(branch.latitude) : null,
@@ -602,7 +639,9 @@ export default function RestaurantEditor({
         return false;
       }
       if (!restaurantId) {
-        setMessage(`تم نشر المطعم بنجاح: /${result.slug}`);
+        setMessage(isPublished
+          ? `تم نشر المطعم بنجاح: /${result.slug}`
+          : "تم حفظ المطعم كمسودة مخفية.");
       }
       return true;
     } catch (requestError) {
@@ -678,7 +717,7 @@ export default function RestaurantEditor({
       <header className="mb-8 rounded-3xl border border-white/10 bg-gradient-to-l from-slate-800/90 to-slate-900/70 p-6 sm:p-8">
         <p className="text-sm font-bold text-amber-300">مساحة العمل <span className="mx-1 text-slate-600">/</span> {restaurantId ? "تعديل مطعم" : "إضافة مطعم"}</p>
         <h1 id="restaurant-editor-title" className="mt-3 text-3xl font-bold">{restaurantId ? "تعديل بيانات المطعم" : "إضافة مطعم جديد"}</h1>
-        <p className="mt-2 text-sm leading-7 text-slate-300">{restaurantId ? "عدّل بيانات المطعم والمنيو ثم احفظ التغييرات." : "أدخل بيانات المطعم والمنيو ثم انشرها مباشرة."}</p>
+        <p className="mt-2 text-sm leading-7 text-slate-300">{restaurantId ? "عدّل بيانات المطعم والمنيو وحالة ظهوره للزوار." : "أدخل بيانات المطعم والمنيو واختر ما إذا كان سيظهر للزوار."}</p>
         <p className="mt-3 text-xs leading-6 text-slate-400">حقول العربي والإنجليزي منفصلة. على الهاتف قد يقترح المتصفح لوحة المفاتيح المناسبة لكل حقل.</p>
       </header>
 
@@ -702,7 +741,7 @@ export default function RestaurantEditor({
       >
         <div className="sticky top-0 z-30 -mx-5 border-b border-white/10 bg-slate-950/95 px-5 py-3 shadow-lg backdrop-blur sm:-mx-7 sm:flex sm:justify-end">
           <button type="submit" disabled={loading || loadingRestaurant || uploadingImages > 0} className="w-full rounded-xl bg-amber-400 px-5 py-3 font-bold text-slate-950 disabled:cursor-wait disabled:opacity-60 sm:w-auto">
-            {loading ? (restaurantId ? "جارٍ حفظ التعديلات..." : "جارٍ الحفظ والنشر...") : (restaurantId ? "حفظ التعديلات والعودة" : "حفظ ونشر")}
+            {loading ? (restaurantId ? "جارٍ حفظ التعديلات..." : "جارٍ الحفظ...") : (restaurantId ? "حفظ التعديلات والعودة" : isPublished ? "حفظ ونشر" : "حفظ كمسودة")}
           </button>
         </div>
         {loadingRestaurant && <p role="status" className="text-sm text-slate-300">جارٍ تحميل بيانات المطعم...</p>}
@@ -725,6 +764,24 @@ export default function RestaurantEditor({
               dir="ltr"
               language="en"
             />
+            <label className="flex items-center justify-between gap-4 rounded-xl border border-white/10 bg-slate-900 px-4 py-3 sm:col-span-2">
+              <span>
+                <span className="block text-sm font-medium text-slate-100">حالة النشر</span>
+                <span className="mt-1 block text-xs leading-5 text-slate-400">المطعم المخفي لا يظهر للزوار ولا يدخل خريطة الموقع.</span>
+              </span>
+              <span className="flex shrink-0 items-center gap-3">
+                <span className={`rounded-full px-3 py-1 text-xs font-bold ${isPublished ? "bg-emerald-400/15 text-emerald-300" : "bg-amber-400/15 text-amber-300"}`}>
+                  {isPublished ? "منشور" : "مخفي (مسودة)"}
+                </span>
+                <input
+                  type="checkbox"
+                  checked={isPublished}
+                  onChange={(event) => setIsPublished(event.target.checked)}
+                  aria-label="نشر المطعم للزوار"
+                  className="h-4 w-4 accent-amber-400"
+                />
+              </span>
+            </label>
             <Field label="التصنيف / المطبخ بالعربي" value={form.cuisine} onChange={(v) => update("cuisine", v)} required />
             <Field label="التصنيف / المطبخ بالإنجليزي" value={form.cuisineEn} onChange={(v) => update("cuisineEn", v)} language="en" />
             <fieldset className="rounded-xl border border-white/10 p-4 sm:col-span-2">
@@ -832,6 +889,57 @@ export default function RestaurantEditor({
                 className={fieldClass}
               />
             </label>
+          </div>
+        </details>
+
+        <details className="group rounded-3xl border border-white/10 bg-slate-800/70 p-5 shadow-lg shadow-black/10 sm:p-7">
+          <summary className="flex cursor-pointer list-none items-center justify-between gap-4 marker:hidden">
+            <h2 className="text-xl font-bold">إعدادات SEO متقدمة (اختياري)</h2>
+            <svg aria-hidden="true" viewBox="0 0 20 20" className="h-5 w-5 shrink-0 fill-none stroke-amber-300 transition-transform group-open:rotate-180" strokeWidth="1.8">
+              <path d="m5 7.5 5 5 5-5" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+          </summary>
+          <div className="mt-5 space-y-4">
+            <label className={labelClass}>
+              <span className="flex items-center justify-between gap-3">
+                <span>عنوان مخصص لمحركات البحث (SEO Title)</span>
+                <span className="text-xs text-slate-400">{form.seoTitle.length}/60</span>
+              </span>
+              <span className="mt-1 block text-xs leading-5 text-slate-400">اتركه فارغاً ليولّد النظام العنوان تلقائياً، وسيُضاف اسم MenuJo عند الحاجة.</span>
+              <input
+                type="text"
+                value={form.seoTitle}
+                onChange={(event) => update("seoTitle", event.target.value)}
+                maxLength={60}
+                lang="ar"
+                dir="rtl"
+                className={fieldClass}
+                placeholder="منيو وأسعار المطعم في الأردن"
+              />
+            </label>
+            <label className={labelClass}>
+              <span className="flex items-center justify-between gap-3">
+                <span>وصف مخصص لمحركات البحث (SEO Description)</span>
+                <span className="text-xs text-slate-400">{form.seoDescription.length}/160</span>
+              </span>
+              <span className="mt-1 block text-xs leading-5 text-slate-400">اتركه فارغاً ليولّد النظام الوصف تلقائياً من معلومات المطعم.</span>
+              <textarea
+                value={form.seoDescription}
+                onChange={(event) => update("seoDescription", event.target.value)}
+                maxLength={160}
+                lang="ar"
+                dir="rtl"
+                rows={3}
+                className={fieldClass}
+                placeholder="تصفح المنيو والأسعار ومعلومات المطعم على MenuJo."
+              />
+            </label>
+            <div className="overflow-hidden rounded-xl border border-slate-700 bg-white p-4 text-slate-700" dir="rtl">
+              <p className="mb-3 text-xs font-semibold text-slate-500">معاينة نتيجة البحث من Google</p>
+              <p dir="ltr" className="truncate text-sm text-emerald-800">menu-jo.vercel.app › {form.slug || "restaurant"}</p>
+              <p className="mt-1 line-clamp-2 text-lg leading-6 text-blue-700">{seoTitlePreview}</p>
+              <p className="mt-1 line-clamp-3 text-sm leading-5 text-slate-600">{seoDescriptionPreview}</p>
+            </div>
           </div>
         </details>
 

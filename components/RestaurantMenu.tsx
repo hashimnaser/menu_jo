@@ -7,9 +7,11 @@ import type { Locale } from "@/lib/i18n";
 export default function RestaurantMenu({
   categories,
   locale,
+  restaurantName,
 }: {
   categories: Category[];
   locale: Locale;
+  restaurantName: string;
 }) {
   const [activeIndex, setActiveIndex] = useState(0);
   const [selectedImage, setSelectedImage] = useState<{ src: string; alt: string } | null>(null);
@@ -121,6 +123,9 @@ export default function RestaurantMenu({
               ? item.descEn?.trim() || item.desc
               : item.desc;
             const image = item.image?.trim();
+            const imageAlt = locale === "ar"
+              ? `صورة ${name} من منيو ${restaurantName}`
+              : `${name} from the ${restaurantName} menu`;
 
             return (
               <li key={`${item.name}-${index}`} className="flex items-start gap-3 py-4 last:pb-1">
@@ -130,13 +135,13 @@ export default function RestaurantMenu({
                     aria-label={locale === "ar" ? `تكبير صورة ${name}` : `View larger image of ${name}`}
                     onClick={(event) => {
                       imageTriggerRef.current = event.currentTarget;
-                      setSelectedImage({ src: image, alt: name });
+                      setSelectedImage({ src: image, alt: imageAlt });
                     }}
                     className="group relative h-16 w-16 shrink-0 touch-manipulation overflow-hidden rounded-xl border border-ink/10 bg-surface-raised sm:h-20 sm:w-20"
                   >
                     <img
                       src={image}
-                      alt={name}
+                      alt={imageAlt}
                       loading="lazy"
                       decoding="async"
                       className="h-full w-full object-cover"

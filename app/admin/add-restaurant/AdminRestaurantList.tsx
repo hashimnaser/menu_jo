@@ -7,6 +7,7 @@ type RestaurantSummary = {
   name: string;
   name_en: string | null;
   slug: string;
+  is_published: boolean;
 };
 
 type ApiResponse = {
@@ -124,11 +125,16 @@ export default function AdminRestaurantList({ onEdit }: { onEdit: (restaurant: R
             {restaurants.map((restaurant) => (
               <li key={restaurant.id} className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-white/[0.08] bg-slate-900/45 p-4 transition hover:border-white/15 sm:p-5">
                 <div className="min-w-0">
-                  <p className="font-semibold text-slate-100">{restaurant.name}</p>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <p className="font-semibold text-slate-100">{restaurant.name}</p>
+                    <span className={`rounded-full px-2.5 py-1 text-xs font-bold ${restaurant.is_published ? "bg-emerald-400/15 text-emerald-300" : "bg-amber-400/15 text-amber-300"}`}>
+                      {restaurant.is_published ? "منشور" : "مخفي (مسودة)"}
+                    </span>
+                  </div>
                   {restaurant.name_en && <p dir="ltr" className="mt-1 text-sm text-slate-400">{restaurant.name_en}</p>}
-                  <a href={`/${restaurant.slug}`} dir="ltr" className="mt-1 inline-block text-sm text-amber-300 hover:text-amber-200">
-                    /{restaurant.slug}
-                  </a>
+                  {restaurant.is_published
+                    ? <a href={`/${restaurant.slug}`} dir="ltr" className="mt-1 inline-block text-sm text-amber-300 hover:text-amber-200">/{restaurant.slug}</a>
+                    : <span dir="ltr" className="mt-1 inline-block text-sm text-slate-500">/{restaurant.slug}</span>}
                 </div>
                 <div className="flex shrink-0 gap-2">
                   <button

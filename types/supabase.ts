@@ -43,6 +43,9 @@ export type Database = {
           tiktok_url: string | null;
           working_hours: Json;
           is_open_now: boolean;
+          is_published: boolean;
+          seo_title: string | null;
+          seo_description: string | null;
           created_at: string;
           updated_at: string;
         };
@@ -79,6 +82,9 @@ export type Database = {
           tiktok_url?: string | null;
           working_hours?: Json;
           is_open_now?: boolean;
+          is_published?: boolean;
+          seo_title?: string | null;
+          seo_description?: string | null;
           created_at?: string;
           updated_at?: string;
         };
@@ -115,6 +121,9 @@ export type Database = {
           tiktok_url?: string | null;
           working_hours?: Json;
           is_open_now?: boolean;
+          is_published?: boolean;
+          seo_title?: string | null;
+          seo_description?: string | null;
           created_at?: string;
           updated_at?: string;
         };

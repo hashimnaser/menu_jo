@@ -12,9 +12,18 @@ export async function generateMetadata(): Promise<Metadata> {
     : "Learn about MenuJo, Jordan's restaurant menu and price guide, and how we help diners and restaurant owners.";
 
   return {
-    title,
+    title: { absolute: title },
     description,
     alternates: { canonical: "/about" },
+    openGraph: {
+      type: "website",
+      url: "/about",
+      siteName: "MenuJo",
+      title,
+      description,
+      locale: locale === "ar" ? "ar_JO" : "en_US",
+    },
+    twitter: { card: "summary", title, description },
   };
 }
 

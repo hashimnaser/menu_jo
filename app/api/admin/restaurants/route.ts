@@ -64,6 +64,9 @@ type RestaurantInput = {
   whatsapp: string;
   workingHours: Json;
   isOpenNow: boolean;
+  isPublished?: boolean;
+  seoTitle?: string;
+  seoDescription?: string;
   categories: CategoryInput[];
   branches: BranchInput[];
 };
@@ -178,6 +181,9 @@ function isValidInput(value: unknown): value is RestaurantInput {
     !isHttpUrl(input.coverImage as string) ||
     !isHttpUrl(input.logo as string) ||
     typeof input.isOpenNow !== "boolean" ||
+    (input.isPublished !== undefined && typeof input.isPublished !== "boolean") ||
+    (input.seoTitle !== undefined && (typeof input.seoTitle !== "string" || input.seoTitle.length > 60)) ||
+    (input.seoDescription !== undefined && (typeof input.seoDescription !== "string" || input.seoDescription.length > 160)) ||
     !Array.isArray(input.phones) ||
     !input.phones.every((phone) => typeof phone === "string" && phone.length <= 40) ||
     !isRecord(input.workingHours) ||
@@ -307,7 +313,7 @@ export async function GET(request: NextRequest) {
     const [{ data: restaurant, error }, enhancementsResult] = await Promise.all([
       supabase
       .from("restaurants")
-      .select("id,name,name_ar,name_en,slug,description,logo,logo_url,cover_image,cover_url,cuisine,cuisine_en,restaurant_categories,restaurant_categories_en,location,location_en,latitude,longitude,google_maps_url,price_range_min,price_range_max,phone,whatsapp,working_hours,is_open_now,categories(id,name,name_en,sort_order,items(id,name_ar,name_en,description_ar,description_en,price,image_url,tags,meal_type,is_available)),branches(id,area_id,branch_name_ar,branch_name_en,address_ar,address_en,google_maps_url,latitude,longitude,phone,whatsapp,working_hours,is_open,areas(id,city_id,name_ar,name_en,slug))")
+      .select("id,name,name_ar,name_en,slug,description,logo,logo_url,cover_image,cover_url,cuisine,cuisine_en,restaurant_categories,restaurant_categories_en,location,location_en,latitude,longitude,google_maps_url,price_range_min,price_range_max,phone,whatsapp,working_hours,is_open_now,is_published,seo_title,seo_description,categories(id,name,name_en,sort_order,items(id,name_ar,name_en,description_ar,description_en,price,image_url,tags,meal_type,is_available)),branches(id,area_id,branch_name_ar,branch_name_en,address_ar,address_en,google_maps_url,latitude,longitude,phone,whatsapp,working_hours,is_open,areas(id,city_id,name_ar,name_en,slug))")
       .eq("id", restaurantId)
       .maybeSingle(),
       supabase.from("restaurants")
@@ -338,7 +344,7 @@ export async function GET(request: NextRequest) {
 
   const { data: restaurants, error } = await supabase
     .from("restaurants")
-    .select("id, name, name_en, slug")
+    .select("id, name, name_en, slug, is_published")
     .order("name");
 
   if (error) {
@@ -451,6 +457,9 @@ async function createRestaurant(request: NextRequest) {
       whatsapp: body.whatsapp.trim() || null,
       working_hours: body.workingHours,
       is_open_now: body.isOpenNow,
+      is_published: body.isPublished ?? true,
+      seo_title: body.seoTitle?.trim() || null,
+      seo_description: body.seoDescription?.trim() || null,
     })
     .select("id")
     .single();
@@ -666,6 +675,9 @@ async function updateRestaurant(body: RestaurantInput, supabase: ReturnType<type
         whatsapp: body.whatsapp.trim() || null,
         working_hours: body.workingHours,
         is_open_now: body.isOpenNow,
+        ...(body.isPublished !== undefined ? { is_published: body.isPublished } : {}),
+        ...(body.seoTitle !== undefined ? { seo_title: body.seoTitle.trim() || null } : {}),
+        ...(body.seoDescription !== undefined ? { seo_description: body.seoDescription.trim() || null } : {}),
       })
       .eq("id", restaurantId)
       .select("id")

@@ -20,6 +20,7 @@ export default async function OpenGraphImage({ params }: Props) {
       "name,name_ar,name_en,logo,logo_url,cover_image,cover_url,location,location_en,branches(areas(name_ar,name_en,cities(name_ar,name_en)))",
     )
     .eq("slug", params.slug)
+    .eq("is_published", true)
     .maybeSingle();
 
   if (error) {

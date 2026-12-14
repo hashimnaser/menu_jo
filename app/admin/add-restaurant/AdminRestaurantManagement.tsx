@@ -9,6 +9,7 @@ type RestaurantSummary = {
   name: string;
   name_en: string | null;
   slug: string;
+  is_published: boolean;
 };
 
 export default function AdminRestaurantManagement() {
