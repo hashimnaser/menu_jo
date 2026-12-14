@@ -2,12 +2,13 @@ import Image from "next/image";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
-import { formatRelativeTime } from "@/lib/relative-time";
+import { formatDateTime, formatRelativeTime } from "@/lib/relative-time";
 import { getLocale, localizedValue } from "@/lib/i18n";
 
 type Props = { params: { userId: string } };
 
-const REVIEW_POINTS = 15;
+const RATING_POINTS = 10;
+const COMMENT_POINTS = 5;
 
 export const dynamic = "force-dynamic";
 
@@ -37,7 +38,10 @@ export default async function CustomerPage({ params }: Props) {
   const name = reviews.find((review) => review.author_name?.trim())?.author_name?.trim()
     ?? (locale === "ar" ? "مستخدم Google" : "Google user");
   const avatar = reviews.find((review) => review.author_avatar)?.author_avatar ?? null;
-  const points = reviews.length * REVIEW_POINTS;
+  const points = reviews.reduce(
+    (total, review) => total + RATING_POINTS + (review.comment?.trim() ? COMMENT_POINTS : 0),
+    0,
+  );
   const averageRating = reviews.reduce((sum, review) => sum + review.rating, 0) / reviews.length;
 
   const label = (arabic: string, english: string) => locale === "ar" ? arabic : english;
@@ -95,7 +99,9 @@ export default async function CustomerPage({ params }: Props) {
               </dd>
             </div>
           </dl>
-          <p className="mt-3 text-center text-xs text-ink/45">{label("تُحتسب 15 نقطة لكل تقييم منشور.", "15 points are awarded for each published review.")}</p>
+          <p className="mt-3 text-center text-xs text-ink/45">
+            {label("10 نقاط للتقييم و5 نقاط إضافية عند كتابة تعليق.", "10 points for a rating and 5 additional points for a comment.")}
+          </p>
         </section>
 
         <section className="mt-8">
@@ -139,7 +145,7 @@ export default async function CustomerPage({ params }: Props) {
                       {formatRelativeTime(review.created_at, locale)}
                     </time>
                     <span className="mt-1 block text-[11px] text-ink/40" dir="auto">
-                      {new Date(review.created_at).toLocaleString(locale === "ar" ? "ar-JO" : "en")}
+                      {formatDateTime(review.created_at, locale)}
                     </span>
                   </div>
                 </div>
@@ -149,13 +155,16 @@ export default async function CustomerPage({ params }: Props) {
                 >
                   {"★".repeat(review.rating)}{"☆".repeat(5 - review.rating)}
                 </p>
-                {review.comment && (
+                {review.comment?.trim() && (
                   <p dir="rtl" className="mt-2 whitespace-pre-wrap text-sm leading-7 text-ink/75">
                     {review.comment}
                   </p>
                 )}
                 <p className="mt-4 border-t border-ink/[0.06] pt-3 text-xs font-semibold text-turmeric">
-                  +{REVIEW_POINTS} {label("نقطة", "points")}
+                  +{RATING_POINTS} {label("نقطة للتقييم", "points for rating")}
+                  {review.comment?.trim() && (
+                    <> · +{COMMENT_POINTS} {label("نقطة للتعليق", "points for comment")}</>
+                  )}
                 </p>
               </li>
             ))}

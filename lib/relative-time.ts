@@ -24,3 +24,13 @@ export function formatRelativeTime(date: string, locale: "ar" | "en" = "ar") {
 
   return formatter.format(-amount, unit);
 }
+
+export function formatDateTime(date: string, locale: "ar" | "en" = "ar") {
+  return new Intl.DateTimeFormat(locale === "ar" ? "ar-JO" : "en", {
+    year: "numeric",
+    month: "numeric",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  }).format(new Date(date));
+}

@@ -1,6 +1,6 @@
 import Link from "next/link";
 import type { Review } from "@/lib/reviews";
-import { formatRelativeTime } from "@/lib/relative-time";
+import { formatDateTime, formatRelativeTime } from "@/lib/relative-time";
 import type { Locale } from "@/lib/i18n";
 
 export default function ReviewList({ reviews, locale }: { reviews: Review[]; locale: Locale }) {
@@ -42,7 +42,7 @@ export default function ReviewList({ reviews, locale }: { reviews: Review[]; loc
             </Link>
             <time
               dateTime={review.created_at}
-              title={new Date(review.created_at).toLocaleString(locale === "ar" ? "ar-JO" : "en")}
+              title={formatDateTime(review.created_at, locale)}
               className="shrink-0 pt-1 text-xs text-ink/45"
               dir="auto"
             >
