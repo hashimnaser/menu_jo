@@ -26,7 +26,7 @@ create table if not exists public.restaurants (
   price_range_max numeric(10, 2),
   working_hours jsonb not null default '{}'::jsonb,
   is_open_now boolean not null default true,
-  is_published boolean not null default true,
+  is_published boolean not null default false,
   seo_title text,
   seo_description text,
   created_at timestamptz not null default now(),
@@ -92,7 +92,9 @@ alter table public.restaurants
 alter table public.restaurants
   add column if not exists is_open_now boolean not null default true;
 alter table public.restaurants
-  add column if not exists is_published boolean not null default true;
+  add column if not exists is_published boolean not null default false;
+alter table public.restaurants
+  alter column is_published set default false;
 alter table public.restaurants
   add column if not exists seo_title text,
   add column if not exists seo_description text;

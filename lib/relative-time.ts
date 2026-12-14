@@ -26,11 +26,16 @@ export function formatRelativeTime(date: string, locale: "ar" | "en" = "ar") {
 }
 
 export function formatDateTime(date: string, locale: "ar" | "en" = "ar") {
-  return new Intl.DateTimeFormat(locale === "ar" ? "ar-JO" : "en", {
+  const dateLocale = locale === "ar" ? "ar-JO" : "en";
+  const formattedDate = new Intl.DateTimeFormat(dateLocale, {
     year: "numeric",
     month: "numeric",
     day: "numeric",
+  }).format(new Date(date));
+  const formattedTime = new Intl.DateTimeFormat(dateLocale, {
     hour: "numeric",
     minute: "2-digit",
   }).format(new Date(date));
+
+  return `${formattedDate} | ${formattedTime}`;
 }

@@ -457,7 +457,7 @@ async function createRestaurant(request: NextRequest) {
       whatsapp: body.whatsapp.trim() || null,
       working_hours: body.workingHours,
       is_open_now: body.isOpenNow,
-      is_published: body.isPublished ?? true,
+      is_published: body.isPublished ?? false,
       seo_title: body.seoTitle?.trim() || null,
       seo_description: body.seoDescription?.trim() || null,
     })

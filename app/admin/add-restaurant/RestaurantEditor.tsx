@@ -166,7 +166,7 @@ export default function RestaurantEditor({
   const [phones, setPhones] = useState([""]);
   const [hours, setHours] = useState<WorkingHours>({});
   const [isOpenNow, setIsOpenNow] = useState(true);
-  const [isPublished, setIsPublished] = useState(true);
+  const [isPublished, setIsPublished] = useState(false);
   const [categories, setCategories] = useState<MenuCategory[]>([blankCategory()]);
   const [openCategories, setOpenCategories] = useState<Set<number>>(() => new Set());
   const [openItems, setOpenItems] = useState<Set<string>>(() => new Set());
@@ -323,7 +323,7 @@ export default function RestaurantEditor({
             : {},
         );
         setIsOpenNow(restaurant.is_open_now);
-        setIsPublished(restaurant.is_published ?? true);
+        setIsPublished(restaurant.is_published ?? false);
         setCategories(restaurant.categories.length
           ? restaurant.categories.map((category) => ({
             name: category.name,

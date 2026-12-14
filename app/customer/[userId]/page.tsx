@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { formatDateTime, formatRelativeTime } from "@/lib/relative-time";
 import { getLocale, localizedValue } from "@/lib/i18n";
+import ProfileBackButton from "@/components/ProfileBackButton";
 
 type Props = { params: { userId: string } };
 
@@ -50,13 +51,7 @@ export default async function CustomerPage({ params }: Props) {
     <main className="min-h-screen px-5 pb-16">
       <header className="sticky top-0 z-40 -mx-5 border-b border-white/10 bg-[#0F172A]/95 px-5 backdrop-blur-xl">
         <div className="mx-auto flex h-16 max-w-6xl items-center px-3 sm:h-[4.5rem] sm:px-8">
-          <Link
-            href="/"
-            aria-label={label("العودة إلى المطاعم", "Back to restaurants")}
-            className="grid h-10 w-10 shrink-0 place-items-center rounded-full border border-ink/10 bg-surface text-ink/70 transition hover:border-turmeric/50 hover:text-turmeric sm:h-11 sm:w-11"
-          >
-            <span aria-hidden="true" className="text-xl">{locale === "ar" ? "→" : "←"}</span>
-          </Link>
+          <ProfileBackButton locale={locale} />
         </div>
       </header>
 
