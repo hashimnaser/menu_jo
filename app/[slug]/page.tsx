@@ -1,8 +1,12 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { Metadata } from "next";
+import Image from "next/image";
+import { cache } from "react";
+import { unstable_cache } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import type { Restaurant } from "@/lib/data";
+import type { Review } from "@/lib/reviews";
 import { getRestaurantMapUrl } from "@/lib/google-maps";
 import RestaurantReviews from "@/components/RestaurantReviews";
 import RestaurantMenu from "@/components/RestaurantMenu";
@@ -16,6 +20,7 @@ import {
 } from "@/lib/restaurant-categories";
 import { getOpeningStatus, hasWorkingHours } from "@/lib/opening-hours";
 import { siteUrl } from "@/lib/seo";
+import { isSupabaseStorageImage } from "@/lib/images";
 import {
   generateRestaurantSeoDescription,
   generateRestaurantSeoTitle,
@@ -26,8 +31,6 @@ import RestaurantScrollReset from "./RestaurantScrollReset";
 import RestaurantOpeningStatus from "@/components/RestaurantOpeningStatus";
 
 type Props = { params: { slug: string } };
-
-export const dynamic = "force-dynamic";
 
 const serviceLabels: Record<string, { ar: string; en: string }> = {
   dine_in: { ar: "محلي", en: "Dine-in" },
@@ -83,9 +86,17 @@ function isSafeSocialUrl(value: string | null | undefined, domain: string) {
   }
 }
 
-async function getRestaurant(slug: string, locale: Locale = "ar"): Promise<Restaurant | null> {
+type RestaurantPageData = Restaurant & {
+  seoTitle: string | null;
+  seoDescription: string | null;
+  seoCategory: string;
+  initialReviews: Review[];
+  ratingTotal: number;
+};
+
+async function getRestaurantUncached(slug: string, locale: Locale = "ar"): Promise<RestaurantPageData | null> {
   const supabase = createClient();
-  const [restaurantResult, coordinatesResult, enhancementsResult] = await Promise.all([
+  const [restaurantResult, coordinatesResult, enhancementsResult, seoResult] = await Promise.all([
     supabase
       .from("restaurants")
       .select(
@@ -107,6 +118,12 @@ async function getRestaurant(slug: string, locale: Locale = "ar"): Promise<Resta
       .eq("slug", slug)
       .eq("is_published", true)
       .maybeSingle(),
+    supabase
+      .from("restaurants")
+      .select("seo_title,seo_description")
+      .eq("slug", slug)
+      .eq("is_published", true)
+      .maybeSingle(),
   ]);
 
   const { data, error } = restaurantResult;
@@ -118,6 +135,9 @@ async function getRestaurant(slug: string, locale: Locale = "ar"): Promise<Resta
   if (enhancementsResult.error) {
     throw new Error(`Could not load restaurant enhancements "${slug}" from Supabase: ${enhancementsResult.error.message}`);
   }
+  if (seoResult.error) {
+    throw new Error(`Could not load restaurant SEO fields "${slug}" from Supabase: ${seoResult.error.message}`);
+  }
 
   const coordinatesUnavailable =
     coordinatesResult.error?.code === "42703" &&
@@ -126,16 +146,29 @@ async function getRestaurant(slug: string, locale: Locale = "ar"): Promise<Resta
     throw new Error(`Could not load restaurant coordinates "${slug}" from Supabase: ${coordinatesResult.error.message}`);
   }
 
-  const { data: reviews, error: reviewsError } = await supabase
-    .from("reviews")
-    .select("rating")
-    .eq("restaurant_id", data.id);
-  if (reviewsError) {
-    throw new Error(`Could not load restaurant reviews "${slug}" from Supabase: ${reviewsError.message}`);
+  const [ratingsResult, recentReviewsResult] = await Promise.all([
+    supabase
+      .from("reviews")
+      .select("rating")
+      .eq("restaurant_id", data.id),
+    supabase
+      .from("reviews")
+      .select("id,restaurant_id,user_id,author_name,author_avatar,rating,comment,created_at,updated_at")
+      .eq("restaurant_id", data.id)
+      .order("created_at", { ascending: false })
+      .range(0, 14),
+  ]);
+  if (ratingsResult.error) {
+    throw new Error(`Could not load restaurant review ratings "${slug}" from Supabase: ${ratingsResult.error.message}`);
   }
-  const reviewCount = reviews.length;
+  if (recentReviewsResult.error) {
+    throw new Error(`Could not load recent restaurant reviews "${slug}" from Supabase: ${recentReviewsResult.error.message}`);
+  }
+  const ratings = ratingsResult.data ?? [];
+  const reviewCount = ratings.length;
+  const ratingTotal = ratings.reduce((total, review) => total + review.rating, 0);
   const averageRating = reviewCount
-    ? reviews.reduce((total, review) => total + review.rating, 0) / reviewCount
+    ? ratingTotal / reviewCount
     : 0;
 
   const branchRows = Array.isArray(data.branches)
@@ -209,6 +242,15 @@ async function getRestaurant(slug: string, locale: Locale = "ar"): Promise<Resta
     priceRangeMax: data.price_range_max,
     averageRating,
     reviewCount,
+    ratingTotal,
+    initialReviews: recentReviewsResult.data ?? [],
+    seoTitle: seoResult.data?.seo_title ?? null,
+    seoDescription: seoResult.data?.seo_description ?? null,
+    seoCategory: localizedValue(
+      locale,
+      data.cuisine ?? data.restaurant_categories?.[0] ?? data.categories?.[0]?.name ?? "",
+      data.cuisine_en ?? data.restaurant_categories_en?.[0] ?? data.categories?.[0]?.name_en,
+    ),
     workingHours,
     isOpenNow: primaryBranch?.is_open ?? data.is_open_now ?? null,
     serviceTypes: enhancementsResult.data?.service_types ?? [],
@@ -233,8 +275,64 @@ async function getRestaurant(slug: string, locale: Locale = "ar"): Promise<Resta
   };
 }
 
+const getCachedRestaurant = unstable_cache(getRestaurantUncached, ["restaurant-detail"], {
+  revalidate: 300,
+  tags: ["public-restaurant-data"],
+});
+const getRestaurant = cache((slug: string, locale: Locale) => getCachedRestaurant(slug, locale));
+
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const locale = await getLocale();
+  const cachedRestaurant = await getRestaurant(params.slug, locale);
+  if (cachedRestaurant) {
+    const name = cachedRestaurant.name;
+    const location = cachedRestaurant.city;
+    const generatedTitle = generateRestaurantSeoTitle({
+      locale,
+      name,
+      branchName: cachedRestaurant.branches?.[0]?.name ?? "",
+      location,
+      category: cachedRestaurant.seoCategory,
+    });
+    const title = resolveRestaurantSeoTitle(cachedRestaurant.seoTitle, generatedTitle);
+    const generatedDescription = generateRestaurantSeoDescription({
+      locale,
+      name,
+      location,
+      category: cachedRestaurant.seoCategory,
+      description: cachedRestaurant.tagline,
+    });
+    const description = resolveRestaurantSeoDescription(cachedRestaurant.seoDescription, generatedDescription);
+    const canonicalUrl = `/${encodeURIComponent(params.slug)}`;
+    const generatedImageUrl = new URL(
+      `${encodeURIComponent(params.slug)}/opengraph-image`,
+      `${siteUrl}/`,
+    ).toString();
+    const coverImage = cachedRestaurant.coverImage;
+    const imageUrl = coverImage ? new URL(coverImage, `${siteUrl}/`).toString() : generatedImageUrl;
+
+    return {
+      title: { absolute: title },
+      description,
+      alternates: { canonical: canonicalUrl },
+      openGraph: {
+        type: "website",
+        url: canonicalUrl,
+        siteName: "MenuJo",
+        title,
+        description,
+        locale: locale === "ar" ? "ar_JO" : "en_US",
+        images: [{ url: imageUrl, width: 1200, height: 630, alt: locale === "ar" ? `منيو وصورة غلاف مطعم ${name}${location ? ` - ${location}` : ""}` : `${name} restaurant menu and cover${location ? ` - ${location}` : ""}` }],
+      },
+      twitter: {
+        card: "summary_large_image",
+        title,
+        description,
+        images: [imageUrl],
+      },
+    };
+  }
+
   const supabase = createClient();
   const { data: restaurant, error } = await supabase
     .from("restaurants")
@@ -415,7 +513,15 @@ export default async function MenuPage({ params }: Props) {
         <section className="mt-3 overflow-hidden rounded-[2rem] border border-white/10 bg-surface shadow-xl shadow-black/20">
           <div className="restaurant-art relative flex aspect-[2/1] items-center justify-center overflow-hidden bg-slate-950/70">
             {r.coverImage ? (
-              <img src={r.coverImage} alt={locale === "ar" ? `منيو وصورة غلاف مطعم ${r.name}${r.city ? ` - ${r.city}` : ""}${r.restaurantCategories?.[0] ? ` - ${r.restaurantCategories[0]}` : ""}` : `${r.name} restaurant menu and cover${r.city ? ` - ${r.city}` : ""}${r.restaurantCategories?.[0] ? ` - ${r.restaurantCategories[0]}` : ""}`} className="absolute inset-0 z-10 h-full w-full object-cover" />
+              <Image
+                src={r.coverImage}
+                alt={locale === "ar" ? `منيو وصورة غلاف مطعم ${r.name}${r.city ? ` - ${r.city}` : ""}${r.restaurantCategories?.[0] ? ` - ${r.restaurantCategories[0]}` : ""}` : `${r.name} restaurant menu and cover${r.city ? ` - ${r.city}` : ""}${r.restaurantCategories?.[0] ? ` - ${r.restaurantCategories[0]}` : ""}`}
+                fill
+                priority
+                sizes="(max-width: 768px) 100vw, 896px"
+                unoptimized={!isSupabaseStorageImage(r.coverImage)}
+                className="absolute inset-0 z-10 object-cover"
+              />
             ) : (
               <span aria-hidden="true" className="relative z-10 text-6xl opacity-70">🍽️</span>
             )}
@@ -588,7 +694,14 @@ export default async function MenuPage({ params }: Props) {
 
         <RestaurantMenu categories={r.categories} locale={locale} restaurantName={r.name} />
 
-        <RestaurantReviews restaurantId={r.id} locale={locale} />
+        <RestaurantReviews
+          key={r.id}
+          restaurantId={r.id}
+          locale={locale}
+          initialReviews={r.initialReviews}
+          reviewCount={r.reviewCount ?? 0}
+          ratingTotal={r.ratingTotal}
+        />
       </div>
     </main>
   );

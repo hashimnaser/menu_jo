@@ -3,8 +3,6 @@ import Explore from "@/components/Explore";
 import { getLocale } from "@/lib/i18n";
 import { getRestaurantListings } from "@/lib/restaurant-listings";
 
-export const revalidate = 0;
-
 type Props = {
   searchParams?: Record<string, string | string[] | undefined>;
 };

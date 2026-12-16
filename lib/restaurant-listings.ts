@@ -1,26 +1,27 @@
+import { unstable_cache } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import type { Restaurant } from "@/lib/data";
 import type { Locale } from "@/lib/i18n";
 import { hasWorkingHours } from "@/lib/opening-hours";
+import { getPriceRange } from "@/lib/price-range";
 import {
   getLocalizedRestaurantCategoryLabels,
   getRestaurantCategoryIds,
 } from "@/lib/restaurant-categories";
 
 const restaurantSelect =
-  "id,name,name_ar,name_en,slug,description,description_en,logo,logo_url,cover_image,cover_url,rating,location,location_en,phone,whatsapp,cuisine,cuisine_en,restaurant_categories,restaurant_categories_en,working_hours,is_open_now,is_published,price_range_min,price_range_max,created_at,categories(id,name,name_en,sort_order,restaurant_id,created_at,items(id,name_ar,name_en,description_ar,description_en,price,image_url,tags,meal_type,is_available,category_id,created_at)),branches(id,branch_name_ar,branch_name_en,address_ar,address_en,latitude,longitude,google_maps_url,phone,whatsapp,working_hours,is_open,area_id,areas(id,name_ar,name_en,slug,city_id,cities(id,name_ar,name_en,slug)))";
+  "id,name,name_ar,name_en,slug,description,description_en,logo,logo_url,cover_image,cover_url,location,location_en,cuisine,cuisine_en,restaurant_categories,restaurant_categories_en,working_hours,is_open_now,is_published,price_range_min,price_range_max,created_at,categories(id,name,name_en,items(name_ar,name_en,price,meal_type,is_available)),branches(id,latitude,longitude,google_maps_url,working_hours,is_open,areas(name_ar,name_en,cities(name_ar,name_en)))";
 
-export async function getRestaurantListings(locale: Locale): Promise<{
+const getCachedRestaurantListings = unstable_cache(async (locale: Locale): Promise<{
   restaurants: Restaurant[];
   coordinatesAvailable: boolean;
-}> {
+}> => {
   const supabase = createClient();
   const [restaurantResult, coordinatesResult, reviewsResult, serviceTypesResult] = await Promise.all([
     supabase
       .from("restaurants")
       .select(restaurantSelect)
       .eq("is_published", true)
-      .order("sort_order", { referencedTable: "categories", ascending: true })
       .order("name"),
     supabase.from("restaurants").select("slug,latitude,longitude,google_maps_url").eq("is_published", true),
     supabase.from("reviews").select("restaurant_id,rating"),
@@ -83,6 +84,25 @@ export async function getRestaurantListings(locale: Locale): Promise<{
       : restaurant.categories
         ? [restaurant.categories]
         : [];
+    const menuCategories = categoryRows.map((category) => {
+      const itemRows = Array.isArray(category.items)
+        ? category.items
+        : category.items
+          ? [category.items]
+          : [];
+      return {
+        title: category.name,
+        titleEn: category.name_en,
+        items: itemRows
+          .filter((item) => item.is_available)
+          .map((item) => ({
+            name: item.name_ar,
+            nameEn: item.name_en,
+            price: item.price,
+            mealType: item.meal_type,
+          })),
+      };
+    });
     const restaurantCategoryIds = getRestaurantCategoryIds([
       ...(restaurant.restaurant_categories ?? []),
       ...(restaurant.restaurant_categories_en ?? []),
@@ -117,10 +137,6 @@ export async function getRestaurantListings(locale: Locale): Promise<{
       isOpenNow: primaryBranch?.is_open ?? restaurant.is_open_now ?? null,
       branches: branchRows.map((branch) => ({
         id: branch.id,
-        name: locale === "en" ? branch.branch_name_en || branch.branch_name_ar : branch.branch_name_ar,
-        nameEn: branch.branch_name_en,
-        address: locale === "en" ? branch.address_en || branch.address_ar || "" : branch.address_ar ?? "",
-        addressEn: branch.address_en,
         area: branch.areas?.name_ar ?? "",
         areaEn: branch.areas?.name_en,
         city: branch.areas?.cities?.name_ar ?? "",
@@ -128,8 +144,6 @@ export async function getRestaurantListings(locale: Locale): Promise<{
         latitude: branch.latitude,
         longitude: branch.longitude,
         googleMapsUrl: branch.google_maps_url,
-        phone: branch.phone,
-        whatsapp: branch.whatsapp,
         workingHours: branch.working_hours,
         isOpen: branch.is_open,
       })),
@@ -141,42 +155,26 @@ export async function getRestaurantListings(locale: Locale): Promise<{
       priceRangeMax: restaurant.price_range_max,
       createdAt: restaurant.created_at,
       serviceTypes: serviceTypesBySlug.get(restaurant.slug) ?? [],
+      categoryIds: categoryRows.map((category) => category.id),
+      menuItemCount: menuCategories.reduce((total, category) => total + category.items.length, 0),
+      menuPriceRange: getPriceRange(menuCategories, restaurant.price_range_min, restaurant.price_range_max),
       cuisine: restaurant.cuisine
         ? [locale === "en" ? restaurant.cuisine_en || restaurant.cuisine : restaurant.cuisine]
         : categoryRows.map((category) => locale === "en" ? category.name_en || category.name : category.name),
       cuisineEn: restaurant.cuisine
         ? [restaurant.cuisine_en]
         : categoryRows.map((category) => category.name_en),
-      phoneNumbers: (primaryBranch?.phone ?? restaurant.phone ?? "")
-        .split(/[,;|/\n]+/)
-        .map((phone: string) => phone.trim())
-        .filter(Boolean),
-      whatsapp: (primaryBranch?.whatsapp ?? restaurant.whatsapp ?? restaurant.phone)?.replace(/\D/g, ""),
-      categories: categoryRows.map((category) => {
-        const itemRows = Array.isArray(category.items)
-          ? category.items
-          : category.items
-            ? [category.items]
-            : [];
-        return {
-          title: locale === "en" ? category.name_en || category.name : category.name,
-          titleEn: category.name_en,
-          items: itemRows
-            .filter((item) => item.is_available)
-            .map((item) => ({
-              name: locale === "en" ? item.name_en || item.name_ar : item.name_ar,
-              nameEn: item.name_en,
-              desc: (locale === "en" ? item.description_en || item.description_ar : item.description_ar) || undefined,
-              descEn: item.description_en,
-              image: item.image_url,
-              price: item.price,
-              mealType: item.meal_type,
-              tags: item.tags ?? [],
-            })),
-        };
-      }),
+      categories: categoryRows.map((category) => ({
+        title: locale === "en" ? category.name_en || category.name : category.name,
+        titleEn: category.name_en,
+        items: [],
+      })),
     };
   });
 
   return { restaurants, coordinatesAvailable: !coordinatesUnavailable };
+}, ["public-restaurant-listings"], { revalidate: 300, tags: ["public-restaurant-data"] });
+
+export async function getRestaurantListings(locale: Locale) {
+  return getCachedRestaurantListings(locale);
 }

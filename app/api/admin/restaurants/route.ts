@@ -1,8 +1,16 @@
+import { revalidatePath, revalidateTag } from "next/cache";
 import { NextResponse, type NextRequest } from "next/server";
 import { randomUUID } from "node:crypto";
 import type { Json } from "@/types/supabase";
 import { ADMIN_COOKIE_NAME, isAdminConfigured, isValidAdminSession } from "@/lib/admin-auth";
 import { createAdminClient } from "@/lib/supabase/admin";
+
+function revalidatePublicRestaurantData() {
+  revalidateTag("public-restaurant-data");
+  revalidatePath("/");
+  revalidatePath("/explore");
+  revalidatePath("/[slug]", "page");
+}
 
 type MenuItemInput = {
   name: string;
@@ -395,6 +403,7 @@ export async function DELETE(request: NextRequest) {
     return NextResponse.json({ error: "المطعم غير موجود أو تم حذفه مسبقاً." }, { status: 404 });
   }
 
+  revalidatePublicRestaurantData();
   return NextResponse.json({ success: true });
 }
 
@@ -554,6 +563,7 @@ async function createRestaurant(request: NextRequest) {
     return NextResponse.json({ error: `تعذر حفظ الأصناف الموحدة: ${hierarchicalMenuError.message}` }, { status: 400 });
   }
 
+  revalidatePublicRestaurantData();
   return NextResponse.json({ success: true, slug: body.slug }, { status: 201 });
 }
 
@@ -733,6 +743,7 @@ async function updateRestaurant(body: RestaurantInput, supabase: ReturnType<type
       }
     }
 
+    revalidatePublicRestaurantData();
     return NextResponse.json({ success: true, slug: body.slug });
   }
 

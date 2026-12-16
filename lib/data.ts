@@ -13,13 +13,13 @@ export type Item = {
 export type Category = { title: string; titleEn?: string | null; items: Item[] };
 export type Branch = {
   id: string;
-  name: string;
+  name?: string;
   nameEn?: string | null;
-  address: string;
+  address?: string;
   addressEn?: string | null;
-  area: string;
+  area?: string;
   areaEn?: string | null;
-  city: string;
+  city?: string;
   cityEn?: string | null;
   latitude?: number | null;
   longitude?: number | null;
@@ -57,6 +57,9 @@ export type Restaurant = {
   serviceTypes?: string[];
   restaurantCategoryIds?: RestaurantCategoryId[];
   restaurantCategories?: string[];
+  categoryIds?: string[];
+  menuItemCount?: number;
+  menuPriceRange?: { minimum: number; maximum: number } | null;
   instagramUrl?: string | null;
   facebookUrl?: string | null;
   tiktokUrl?: string | null;

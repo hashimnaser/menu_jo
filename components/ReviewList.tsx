@@ -1,7 +1,9 @@
 import Link from "next/link";
+import Image from "next/image";
 import type { Review } from "@/lib/reviews";
 import { formatDateTime, formatRelativeTime } from "@/lib/relative-time";
 import type { Locale } from "@/lib/i18n";
+import { isSupabaseStorageImage } from "@/lib/images";
 
 export default function ReviewList({ reviews, locale }: { reviews: Review[]; locale: Locale }) {
   if (reviews.length === 0) {
@@ -21,10 +23,13 @@ export default function ReviewList({ reviews, locale }: { reviews: Review[]; loc
               <span className="relative grid h-11 w-11 shrink-0 place-items-center overflow-hidden rounded-full bg-turmeric/15 text-base font-bold text-turmeric">
                 <span aria-hidden="true">{review.author_name?.trim().charAt(0) || "م"}</span>
                 {review.author_avatar && (
-                  <img
+                  <Image
                     src={review.author_avatar}
                     alt=""
-                    loading="lazy"
+                    width={44}
+                    height={44}
+                    sizes="44px"
+                    unoptimized={!isSupabaseStorageImage(review.author_avatar)}
                     referrerPolicy="no-referrer"
                     onError={(event) => {
                       event.currentTarget.style.display = "none";

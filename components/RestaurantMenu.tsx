@@ -1,8 +1,10 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import Image from "next/image";
 import type { Category } from "@/lib/data";
 import type { Locale } from "@/lib/i18n";
+import { isSupabaseStorageImage } from "@/lib/images";
 
 export default function RestaurantMenu({
   categories,
@@ -139,12 +141,13 @@ export default function RestaurantMenu({
                     }}
                     className="group relative h-16 w-16 shrink-0 touch-manipulation overflow-hidden rounded-xl border border-ink/10 bg-surface-raised sm:h-20 sm:w-20"
                   >
-                    <img
+                    <Image
                       src={image}
                       alt={imageAlt}
-                      loading="lazy"
-                      decoding="async"
-                      className="h-full w-full object-cover"
+                      fill
+                      sizes="80px"
+                      unoptimized={!isSupabaseStorageImage(image)}
+                      className="object-cover"
                     />
                   </button>
                 )}

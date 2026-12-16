@@ -3,8 +3,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import dynamic from "next/dynamic";
+import Image from "next/image";
 import type { Restaurant } from "@/lib/data";
 import { calculateDistance } from "@/lib/distance";
+import { isSupabaseStorageImage } from "@/lib/images";
 import { norm } from "@/lib/search";
 import { restaurantCategories, type RestaurantCategoryId } from "@/lib/restaurant-categories";
 import type { Locale } from "@/lib/i18n";
@@ -56,7 +58,8 @@ function getMenuCategories(restaurant: Restaurant) {
 }
 
 function getPriceTier(restaurant: Restaurant): Exclude<PriceTier, "all"> | null {
-  const range = getPriceRange(getMenuCategories(restaurant), restaurant.priceRangeMin, restaurant.priceRangeMax);
+  const range = restaurant.menuPriceRange
+    ?? getPriceRange(getMenuCategories(restaurant), restaurant.priceRangeMin, restaurant.priceRangeMax);
   if (!range) return null;
   const midpoint = (range.minimum + range.maximum) / 2;
   if (midpoint <= 5) return "economy";
@@ -95,6 +98,10 @@ export default function Explore({
   const [locationMessage, setLocationMessage] = useState("");
   const [locationRequested, setLocationRequested] = useState(false);
   const [lastVisitedSlug, setLastVisitedSlug] = useState<string | null>(null);
+  const [menuRestaurantSlugs, setMenuRestaurantSlugs] = useState<string[]>([]);
+  const [menuSearchError, setMenuSearchError] = useState("");
+  const [menuSearchLoading, setMenuSearchLoading] = useState(false);
+  const [visibleCount, setVisibleCount] = useState(12);
 
   useEffect(() => {
     if (!fullPage) return;
@@ -110,6 +117,44 @@ export default function Explore({
     }
   }, []);
 
+  useEffect(() => {
+    const query = q.trim();
+    if (!query) {
+      setMenuRestaurantSlugs([]);
+      setMenuSearchError("");
+      setMenuSearchLoading(false);
+      return;
+    }
+
+    const controller = new AbortController();
+    setMenuSearchLoading(true);
+    const timeout = window.setTimeout(() => {
+      setMenuRestaurantSlugs([]);
+      setMenuSearchError("");
+      void fetch(`/api/menu-search?q=${encodeURIComponent(query)}`, { signal: controller.signal, cache: "no-store" })
+        .then(async (response) => {
+          const result = await response.json() as { slugs?: string[]; error?: string };
+          if (!response.ok) throw new Error(result.error ?? "Could not search restaurant menus.");
+          setMenuRestaurantSlugs(result.slugs ?? []);
+          setMenuSearchLoading(false);
+        })
+        .catch((error: unknown) => {
+          if (error instanceof DOMException && error.name === "AbortError") return;
+          setMenuSearchError(error instanceof Error ? error.message : "Could not search restaurant menus.");
+          setMenuSearchLoading(false);
+        });
+    }, 250);
+
+    return () => {
+      window.clearTimeout(timeout);
+      controller.abort();
+    };
+  }, [q]);
+
+  useEffect(() => {
+    setVisibleCount(12);
+  }, [q, browseCategory, selectedCategories, selectedCity, selectedArea, openNowOnly, selectedServices, priceTier, sortOrder, userLocation]);
+
   const searchableRestaurants = useMemo(
     () => restaurants.map((restaurant) => {
       const categories = restaurant.categories ?? [];
@@ -121,17 +166,7 @@ export default function Explore({
           restaurant.city,
           ...getRestaurantCategoryLabels(restaurant),
           ...(restaurant.cuisineEn ?? []),
-          ...categories.flatMap((category) => [
-            category.title,
-            category.titleEn,
-            ...(category.items ?? []).flatMap((item) => [
-              item.name,
-              item.nameEn,
-              item.desc,
-              item.descEn,
-              ...(item.tags ?? []),
-            ]),
-          ]),
+          ...categories.flatMap((category) => [category.title, category.titleEn]),
         ].filter((value): value is string => typeof value === "string");
       return { restaurant, searchText: norm(searchValues.join(" ")) };
     }),
@@ -176,7 +211,7 @@ export default function Explore({
     const n = norm(q);
     const filtered = searchableRestaurants.filter(({ restaurant, searchText }) =>
       (!browseCategory || restaurant.restaurantCategoryIds?.includes(browseCategory)) &&
-      (!n || searchText.includes(n)) &&
+      (!n || searchText.includes(n) || menuRestaurantSlugs.includes(restaurant.slug)) &&
       (!selectedCategories.length || getRestaurantCategoryLabels(restaurant).some((label) => selectedCategories.includes(norm(label)))) &&
       (!selectedCity || getRestaurantLocations(restaurant, locale).some((location) => norm(location.city) === selectedCity)) &&
       (!selectedArea || getRestaurantLocations(restaurant, locale).some((location) => norm(location.city) === selectedCity && norm(location.area) === selectedArea)) &&
@@ -238,7 +273,9 @@ export default function Explore({
     currentTime,
     locale,
     fullPage,
+    menuRestaurantSlugs,
   ]);
+  const visibleRestaurants = list.slice(0, visibleCount);
   const nearestRestaurantSlug = userLocation
     ? list.find(({ distance }) => distance !== null)?.restaurant.slug
     : undefined;
@@ -325,6 +362,12 @@ export default function Explore({
           </button>
         )}
       </label>
+
+      {menuSearchError && (
+        <p role="alert" className="mt-2 text-sm text-sumac">
+          {locale === "ar" ? "تعذر البحث في أصناف المنيو" : "Could not search menu items"}: {menuSearchError}
+        </p>
+      )}
 
       {fullPage && (
         <div className="mt-3 rounded-2xl border border-ink/10 bg-surface p-3 shadow-lg shadow-black/10 sm:p-4">
@@ -624,11 +667,12 @@ export default function Explore({
       )}
 
       {list.length > 0 ? (
+        <>
         <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {list.map(({ restaurant: r, distance }) => {
+          {visibleRestaurants.map(({ restaurant: r, distance }) => {
             const categories = getMenuCategories(r);
-            const itemCount = categories.reduce((total, category) => total + (category.items ?? []).length, 0);
-            const priceRange = getPriceRange(categories, r.priceRangeMin, r.priceRangeMax);
+            const itemCount = r.menuItemCount ?? categories.reduce((total, category) => total + (category.items ?? []).length, 0);
+            const priceRange = r.menuPriceRange ?? getPriceRange(categories, r.priceRangeMin, r.priceRangeMax);
             const areaName = locale === "en" ? r.areaEn || r.area : r.area;
             const locationLabel = fullPage
               ? [r.city, areaName].filter((value): value is string => Boolean(value?.trim())).join(" · ")
@@ -641,7 +685,16 @@ export default function Explore({
                   className="restaurant-card group flex h-full touch-manipulation flex-col overflow-hidden rounded-3xl border border-white/10 bg-slate-900/80 shadow-sm shadow-black/20 transition duration-200 active:scale-[0.99] hover:-translate-y-0.5 hover:border-turmeric/30 hover:shadow-xl hover:shadow-black/30"
                 >
                   <span className="restaurant-art relative block aspect-[2/1] shrink-0 overflow-hidden">
-                    {r.coverImage && <img src={r.coverImage} alt={locale === "ar" ? `منيو وصورة غلاف مطعم ${r.name}${r.area ? ` - ${r.area}` : r.city ? ` - ${r.city}` : ""}${r.restaurantCategories?.[0] ? ` - ${r.restaurantCategories[0]}` : ""}` : `${r.name} restaurant menu and cover${r.areaEn || r.area ? ` - ${r.areaEn || r.area}` : r.city ? ` - ${r.city}` : ""}${r.restaurantCategories?.[0] ? ` - ${r.restaurantCategories[0]}` : ""}`} loading="lazy" className="absolute inset-0 h-full w-full object-cover" />}
+                    {r.coverImage && (
+                      <Image
+                        src={r.coverImage}
+                        alt={locale === "ar" ? `منيو وصورة غلاف مطعم ${r.name}${r.area ? ` - ${r.area}` : r.city ? ` - ${r.city}` : ""}${r.restaurantCategories?.[0] ? ` - ${r.restaurantCategories[0]}` : ""}` : `${r.name} restaurant menu and cover${r.areaEn || r.area ? ` - ${r.areaEn || r.area}` : r.city ? ` - ${r.city}` : ""}${r.restaurantCategories?.[0] ? ` - ${r.restaurantCategories[0]}` : ""}`}
+                        fill
+                        sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 33vw"
+                        unoptimized={!isSupabaseStorageImage(r.coverImage)}
+                        className="object-cover"
+                      />
+                    )}
                     {r.slug === lastVisitedSlug && (
                       <span className="absolute start-3 top-3 z-10 inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-slate-950/80 px-3 py-1.5 text-xs font-semibold text-white shadow-sm backdrop-blur">
                         <svg aria-hidden="true" viewBox="0 0 20 20" className="h-3.5 w-3.5 fill-none stroke-current" strokeWidth="1.7">
@@ -655,7 +708,17 @@ export default function Explore({
                   <span className="flex flex-1 flex-col p-4 sm:p-5">
                     <span className="flex items-center justify-between gap-3">
                       <span className="flex min-w-0 items-center gap-3">
-                        {r.logo && <img src={r.logo} alt={locale === "ar" ? `شعار مطعم ${r.name}` : `${r.name} restaurant logo`} loading="lazy" className="h-11 w-11 shrink-0 rounded-xl border border-white/10 bg-slate-800 object-cover" />}
+                        {r.logo && (
+                          <Image
+                            src={r.logo}
+                            alt={locale === "ar" ? `شعار مطعم ${r.name}` : `${r.name} restaurant logo`}
+                            width={44}
+                            height={44}
+                            sizes="44px"
+                            unoptimized={!isSupabaseStorageImage(r.logo)}
+                            className="h-11 w-11 shrink-0 rounded-xl border border-white/10 bg-slate-800 object-cover"
+                          />
+                        )}
                         <span className="min-w-0">
                           <span className="block truncate font-bold text-white">{r.name}</span>
                           <span
@@ -725,6 +788,22 @@ export default function Explore({
             );
           })}
         </ul>
+      {list.length > visibleCount && (
+        <div className="mt-6 flex justify-center">
+          <button
+            type="button"
+            onClick={() => setVisibleCount((count) => count + 12)}
+            className="rounded-full border border-ink/10 bg-surface px-5 py-2.5 text-sm font-semibold text-ink/70 transition hover:border-turmeric/40 hover:text-ink"
+          >
+            {locale === "ar" ? "عرض المزيد من المطاعم" : "Show more restaurants"}
+          </button>
+        </div>
+      )}
+        </>
+      ) : menuSearchLoading ? (
+        <p role="status" className="rounded-3xl border border-dashed border-ink/15 bg-surface/70 px-6 py-14 text-center text-sm text-ink/55">
+          {locale === "ar" ? "جارٍ البحث في أصناف المنيو..." : "Searching menu items..."}
+        </p>
       ) : (
         <div className="rounded-3xl border border-dashed border-ink/15 bg-surface/70 px-6 py-14 text-center">
           <span aria-hidden="true" className="text-4xl">🔎</span>

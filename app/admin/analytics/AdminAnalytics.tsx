@@ -267,7 +267,7 @@ function getRestaurantName(restaurant: RestaurantOption, locale: Locale) {
     || (locale === "ar" ? "مطعم" : "Restaurant");
 }
 
-export default function AdminAnalytics({ locale }: { locale: Locale }) {
+export default function AdminAnalytics({ locale, today }: { locale: Locale; today: string }) {
   const text = copy[locale];
   const [restaurants, setRestaurants] = useState<RestaurantOption[]>([]);
   const [events, setEvents] = useState<AnalyticsEvent[]>([]);
@@ -275,8 +275,8 @@ export default function AdminAnalytics({ locale }: { locale: Locale }) {
   const [restaurantId, setRestaurantId] = useState("");
   const [eventType, setEventType] = useState("");
   const [eventTarget, setEventTarget] = useState("");
-  const [dateFrom, setDateFrom] = useState("");
-  const [dateTo, setDateTo] = useState("");
+  const [dateFrom, setDateFrom] = useState(today);
+  const [dateTo, setDateTo] = useState(today);
   const [page, setPage] = useState(0);
   const [pageSize, setPageSize] = useState(50);
   const [total, setTotal] = useState(0);

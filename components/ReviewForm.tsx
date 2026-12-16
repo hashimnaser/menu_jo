@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { User } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/client";
 import { trackRestaurantEvent } from "@/lib/restaurant-analytics";
@@ -15,7 +15,7 @@ export default function ReviewForm({
 }: {
   restaurantId: string;
   reviews: Review[];
-  onSaved: (review: Review) => void;
+  onSaved: (review: Review, previousReview: Review | null) => void;
   locale: Locale;
 }) {
   const [user, setUser] = useState<User | null>(null);
@@ -26,9 +26,10 @@ export default function ReviewForm({
   const [status, setStatus] = useState<"idle" | "submitting">("idle");
   const [signingIn, setSigningIn] = useState(false);
   const [message, setMessage] = useState("");
-  const supabase = createClient();
+  const [ownReview, setOwnReview] = useState<Review | null>(null);
+  const supabase = useMemo(() => createClient(), []);
   const isGoogleUser = user?.app_metadata.provider === "google";
-  const existingReview = reviews.find((review) => review.user_id === user?.id);
+  const existingReview = reviews.find((review) => review.user_id === user?.id) ?? ownReview;
 
   useEffect(() => {
     let active = true;
@@ -52,6 +53,33 @@ export default function ReviewForm({
       subscription.unsubscribe();
     };
   }, [supabase, locale]);
+
+  useEffect(() => {
+    if (!user || !isGoogleUser) {
+      setOwnReview(null);
+      return;
+    }
+
+    let active = true;
+    void supabase
+      .from("reviews")
+      .select("id,restaurant_id,user_id,author_name,author_avatar,rating,comment,created_at,updated_at")
+      .eq("restaurant_id", restaurantId)
+      .eq("user_id", user.id)
+      .maybeSingle()
+      .then(({ data, error }) => {
+        if (!active) return;
+        if (error) {
+          setMessage(`${locale === "ar" ? "تعذر تحميل تقييمك الحالي" : "Could not load your existing review"}: ${error.message}`);
+          return;
+        }
+        setOwnReview(data);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [isGoogleUser, locale, restaurantId, supabase, user?.id]);
 
   useEffect(() => {
     const url = new URL(window.location.href);
@@ -143,7 +171,7 @@ export default function ReviewForm({
       return;
     }
 
-    onSaved(data);
+    onSaved(data, existingReview ?? null);
     setIsOpen(false);
   };
 

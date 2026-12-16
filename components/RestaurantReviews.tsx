@@ -1,55 +1,62 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import ReviewForm from "@/components/ReviewForm";
 import ReviewList from "@/components/ReviewList";
 import type { Review } from "@/lib/reviews";
 import { createClient } from "@/lib/supabase/client";
 import type { Locale } from "@/lib/i18n";
 
-export default function RestaurantReviews({ restaurantId, locale }: { restaurantId: string; locale: Locale }) {
-  const [reviews, setReviews] = useState<Review[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
-  const supabase = createClient();
+export default function RestaurantReviews({
+  restaurantId,
+  locale,
+  initialReviews,
+  reviewCount,
+  ratingTotal,
+}: {
+  restaurantId: string;
+  locale: Locale;
+  initialReviews: Review[];
+  reviewCount: number;
+  ratingTotal: number;
+}) {
+  const [reviews, setReviews] = useState(initialReviews);
+  const [summary, setSummary] = useState({ count: reviewCount, total: ratingTotal });
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [loadMoreError, setLoadMoreError] = useState("");
+  const supabase = useMemo(() => createClient(), []);
+  const average = summary.count === 0 ? 0 : summary.total / summary.count;
 
-  useEffect(() => {
-    let active = true;
+  const loadMore = async () => {
+    setLoadingMore(true);
+    setLoadMoreError("");
+    const { data, error } = await supabase
+      .from("reviews")
+      .select("id,restaurant_id,user_id,author_name,author_avatar,rating,comment,created_at,updated_at")
+      .eq("restaurant_id", restaurantId)
+      .order("created_at", { ascending: false })
+      .range(reviews.length, reviews.length + 14);
 
-    async function loadReviews() {
-      setLoading(true);
-      setError("");
-      const { data, error: queryError } = await supabase
-        .from("reviews")
-        .select("id,restaurant_id,user_id,author_name,author_avatar,rating,comment,created_at,updated_at")
-        .eq("restaurant_id", restaurantId)
-        .order("created_at", { ascending: false });
-
-      if (!active) return;
-      if (queryError) {
-        setError(`${locale === "ar" ? "تعذر تحميل التقييمات" : "Could not load reviews"}: ${queryError.message}`);
-      } else {
-        setReviews(data);
-      }
-      setLoading(false);
+    if (error) {
+      setLoadMoreError(`${locale === "ar" ? "تعذر تحميل المزيد من التقييمات" : "Could not load more reviews"}: ${error.message}`);
+    } else {
+      setReviews((current) => {
+        const existingIds = new Set(current.map((review) => review.id));
+        return [...current, ...data.filter((review) => !existingIds.has(review.id))];
+      });
     }
+    setLoadingMore(false);
+  };
 
-    void loadReviews();
-    return () => {
-      active = false;
-    };
-  }, [restaurantId, supabase]);
-
-  const average = useMemo(() => {
-    if (reviews.length === 0) return 0;
-    return reviews.reduce((total, review) => total + review.rating, 0) / reviews.length;
-  }, [reviews]);
-
-  const handleSaved = (savedReview: Review) => {
+  const handleSaved = (savedReview: Review, previousReview: Review | null) => {
     setReviews((current) =>
       [savedReview, ...current.filter((review) => review.id !== savedReview.id)]
         .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at)),
     );
+    setSummary((current) => ({
+      count: current.count + (previousReview ? 0 : 1),
+      total: current.total + savedReview.rating - (previousReview?.rating ?? 0),
+    }));
   };
 
   return (
@@ -63,16 +70,25 @@ export default function RestaurantReviews({ restaurantId, locale }: { restaurant
           <span className="inline-flex items-center gap-1.5 rounded-full bg-turmeric/10 px-3 py-2 font-bold tabular-nums text-ink">
             <span aria-hidden="true" className="text-amber-500">★</span>
             {average > 0 ? average.toFixed(1) : "—"}
-            <span className="font-medium text-ink/50">({reviews.length})</span>
+            <span className="font-medium text-ink/50">({summary.count})</span>
           </span>
         </div>
       </div>
-      {loading ? (
-        <p className="mt-3 text-sm text-ink/50">{locale === "ar" ? "جارٍ تحميل التقييمات..." : "Loading reviews..."}</p>
-      ) : error ? (
-        <p role="alert" className="mt-4 text-sm text-sumac">{error}</p>
-      ) : (
-        <ReviewList reviews={reviews} locale={locale} />
+      <ReviewList reviews={reviews} locale={locale} />
+      {reviews.length < summary.count && (
+        <div className="mt-4">
+          {loadMoreError && <p role="alert" className="mb-3 text-sm text-sumac">{loadMoreError}</p>}
+          <button
+            type="button"
+            onClick={() => void loadMore()}
+            disabled={loadingMore}
+            className="rounded-full border border-ink/10 px-4 py-2 text-sm font-semibold text-ink/70 transition hover:border-turmeric/40 hover:text-ink disabled:cursor-wait disabled:opacity-60"
+          >
+            {loadingMore
+              ? locale === "ar" ? "جارٍ تحميل التقييمات..." : "Loading reviews..."
+              : locale === "ar" ? "عرض المزيد من التقييمات" : "Load more reviews"}
+          </button>
+        </div>
       )}
       <ReviewForm
         restaurantId={restaurantId}
